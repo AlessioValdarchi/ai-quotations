@@ -1,0 +1,13 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# postcss pinned to the version Next already uses (8.4.31): dedupes the tree and
+# avoids brand-new vite-transitive releases that trip supply-chain age policies.
+overrides:
+  postcss: 8.4.31
+
+# Trusted packages allowed to run install scripts (pnpm 10 blocks them by default).
+onlyBuiltDependencies:
+  - esbuild
+  - sharp
