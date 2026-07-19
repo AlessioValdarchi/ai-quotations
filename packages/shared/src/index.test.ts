@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { HealthCheckSchema, createHealthCheck } from "./index";
+import { HealthCheckSchema, createHealthCheck } from "./index.js";
 
 describe("shared package", () => {
   it("HealthCheckSchema validates ok status", () => {
