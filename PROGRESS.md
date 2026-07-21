@@ -5,12 +5,43 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task completato:** T0.2 — Schema DB Drizzle
-**Prossimo task previsto:** T0.3 — Dati mock settore agricolo (diff 2 → Sonnet)
+**Ultimo task completato:** T0.3 — Dati mock settore agricolo
+**Prossimo task previsto:** T1.1 — Interfaccia MailProvider + adapter IMAP (diff 2 → Sonnet)
 
 ---
 
 ## Log task
+
+### ✅ T0.3 — Dati mock settore agricolo — 2026-07-22
+Seed idempotente in `packages/shared/src/db/seed.ts` (logica DB) +
+`packages/shared/src/db/seed-data.ts` (dati puri, importabili senza aprire connessioni).
+30 macchine (trattori/motoseghe/decespugliatori/rasaerba), 80 ricambi (catene, barre, candele,
+filtri aria/olio/gasolio, lame, testine, cinghie, batterie, kit taglienti), 113 righe di
+matrice compatibilità, 10 clienti, 20 righe storico preventivi, 2 utenti demo (1 admin,
+1 operatore), 3 caselle email.
+
+**Criterio piano:** seed idempotente, query di verifica passano → ✅ (doppia esecuzione reale,
+seconda fa skip; verificato via Postgres MCP: conteggi corretti, join compatibilità funzionante,
+operatore assegnato solo a "Preventivi Macchine", admin senza assegnazioni esplicite).
+Test Vitest: 8 nuovi (statici, su `seed-data.ts`, nessuna dipendenza da DB live). Totale 18/18.
+
+**Deviazione dal piano (documentata nel piano stesso):** le "12+ email di test etichettate"
+NON sono state fabbricate in questo seed — la nota del piano dice esplicitamente che i testi
+li prepara l'utente più avanti, da inviare alla casella di test da account diversi.
+`email_ricevute`/`preventivi_generati`/`permute` restano vuote, si popolano quando arrivano
+email reali (Fase 1/2).
+
+**Decisioni prese:**
+- Dati (`seed-data.ts`) separati dallo script DB (`seed.ts`) — necessario per evitare che un test
+  che importa i dati apra per sbaglio una connessione Postgres reale a import-time.
+- Idempotenza via guard singolo a inizio script (se `clienti` non vuota, skip tutto) invece di
+  `ON CONFLICT` sparso su ogni tabella — più semplice per uno script di seed demo.
+- Credenziali caselle: placeholder esplicito `SEED_PLACEHOLDER_NON_CIFRATO`, non un segreto reale.
+
+**Debiti aperti:** corpus email di test da fare quando arrivano i testi reali (non bloccante fino
+a T1.x/T2.x). Nessun comando di "reset pulito" del seed — richiede `docker compose down -v` manuale.
+
+---
 
 ### ✅ T0.2 — Schema DB con Drizzle — 2026-07-19
 10 tabelle in `packages/shared/src/db/schema.ts`: business (`prodotti`, `compatibilita`,
