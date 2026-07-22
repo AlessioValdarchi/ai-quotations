@@ -250,7 +250,7 @@ describe("ImapMailProvider.createDraft", () => {
     expect(mailbox).toBe("Drafts");
     expect(content).toContain("To: cliente@example.com");
     expect(content).toContain("Subject: RE: Preventivo");
-    expect(flags).toEqual(["\Draft"]);
+    expect(flags).toEqual(["\\Draft"]);
     // createDraft non deve aprire un lock di mailbox (append lavora su un path a sé)
     expect(mockClient.getMailboxLock).not.toHaveBeenCalled();
   });

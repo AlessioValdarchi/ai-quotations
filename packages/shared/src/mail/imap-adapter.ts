@@ -137,7 +137,7 @@ export class ImapMailProvider implements MailProvider {
         `To: ${input.to}\r\n` +
         `Subject: ${input.subject}\r\n` +
         `\r\n${input.text}`;
-      const result = await client.append("Drafts", message, ["\Draft"]);
+      const result = await client.append("Drafts", message, ["\\Draft"]);
       if (!result || !result.uid) {
         throw new Error("Creazione bozza fallita: append non ha restituito un UID");
       }
