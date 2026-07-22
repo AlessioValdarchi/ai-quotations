@@ -1,0 +1,168 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import path from "node:path";
+import type { CaselleRow, PollerDb } from "./mail-poller-db.js";
+
+const mockProvider = {
+  listUnread: vi.fn(),
+  fetchMessage: vi.fn(),
+  fetchAttachments: vi.fn(),
+  createDraft: vi.fn(),
+  addLabel: vi.fn(),
+};
+
+vi.mock("@ai-quotations/shared/mail", () => ({
+  ImapMailProvider: vi.fn(() => mockProvider),
+}));
+
+vi.mock("node:fs/promises", () => ({
+  mkdir: vi.fn().mockResolvedValue(undefined),
+  writeFile: vi.fn().mockResolvedValue(undefined),
+}));
+
+const { pollAllCaselle } = await import("./mail-poller.js");
+const fsPromises = await import("node:fs/promises");
+
+function makeCasella(overrides: Partial<CaselleRow> = {}): CaselleRow {
+  return {
+    id: 1,
+    nome: "Preventivi Macchine",
+    provider: "imap",
+    indirizzo: "preventivi@rivenditore-test.it",
+    host: "imap.example.com",
+    port: 993,
+    secure: true,
+    credenzialiCifrate: "app-password",
+    cartella: "INBOX",
+    lookbackDays: 2,
+    whitelistMittenti: [],
+    attiva: true,
+    createdAt: new Date(),
+    ...overrides,
+  } as CaselleRow;
+}
+
+function makeFakeDb(overrides: Partial<PollerDb> = {}): PollerDb {
+  return {
+    getActiveCaselle: vi.fn().mockResolvedValue([]),
+    insertEmailIfNew: vi.fn().mockResolvedValue(undefined),
+    insertAllegato: vi.fn().mockResolvedValue(undefined),
+    ...overrides,
+  };
+}
+
+describe("pollAllCaselle", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("cicla su ogni casella attiva e chiama listUnread per ciascuna", async () => {
+    const casellaA = makeCasella({ id: 1, nome: "A" });
+    const casellaB = makeCasella({ id: 2, nome: "B" });
+    mockProvider.listUnread.mockResolvedValue([]);
+    const db = makeFakeDb({
+      getActiveCaselle: vi.fn().mockResolvedValue([casellaA, casellaB]),
+    });
+
+    await pollAllCaselle(db, "/data/attachments");
+
+    expect(mockProvider.listUnread).toHaveBeenCalledTimes(2);
+  });
+
+  it("salta il messaggio già presente (dedup) senza scaricare allegati", async () => {
+    const casella = makeCasella();
+    mockProvider.listUnread.mockResolvedValue([
+      { id: "1", messageId: "<msg-1>", from: { address: "a@b.it" }, date: new Date() },
+    ]);
+    mockProvider.fetchMessage.mockResolvedValue({
+      id: "1",
+      messageId: "<msg-1>",
+      from: { address: "a@b.it" },
+      to: [],
+      subject: "Preventivo",
+      date: new Date(),
+      text: "corpo",
+      attachments: [],
+    });
+    const insertEmailIfNew = vi.fn().mockResolvedValue(undefined); // già presente
+    const db = makeFakeDb({
+      getActiveCaselle: vi.fn().mockResolvedValue([casella]),
+      insertEmailIfNew,
+    });
+
+    await pollAllCaselle(db, "/data/attachments");
+
+    expect(insertEmailIfNew).toHaveBeenCalledTimes(1);
+    expect(mockProvider.fetchAttachments).not.toHaveBeenCalled();
+  });
+
+  it("per un'email nuova scarica gli allegati e li salva su disco + DB", async () => {
+    const casella = makeCasella();
+    mockProvider.listUnread.mockResolvedValue([
+      { id: "1", messageId: "<msg-1>", from: { address: "a@b.it" }, date: new Date() },
+    ]);
+    mockProvider.fetchMessage.mockResolvedValue({
+      id: "1",
+      messageId: "<msg-1>",
+      from: { address: "a@b.it" },
+      to: [],
+      subject: "Preventivo",
+      date: new Date(),
+      text: "corpo",
+      attachments: [{ filename: "foto.jpg", contentType: "image/jpeg", size: 10 }],
+    });
+    mockProvider.fetchAttachments.mockResolvedValue([
+      { filename: "foto.jpg", contentType: "image/jpeg", content: Buffer.from("bytes") },
+    ]);
+    const insertAllegato = vi.fn().mockResolvedValue(undefined);
+    const db = makeFakeDb({
+      getActiveCaselle: vi.fn().mockResolvedValue([casella]),
+      insertEmailIfNew: vi.fn().mockResolvedValue({ id: 42 }),
+      insertAllegato,
+    });
+
+    await pollAllCaselle(db, "/data/attachments");
+
+    const expectedDir = path.join("/data/attachments", "1", "42");
+    const expectedFilePath = path.join(expectedDir, "foto.jpg");
+    expect(fsPromises.mkdir).toHaveBeenCalledWith(expectedDir, { recursive: true });
+    expect(fsPromises.writeFile).toHaveBeenCalledWith(expectedFilePath, Buffer.from("bytes"));
+    expect(insertAllegato).toHaveBeenCalledWith({
+      emailId: 42,
+      filename: "foto.jpg",
+      contentType: "image/jpeg",
+      size: 5,
+      path: expectedFilePath,
+    });
+  });
+
+  it("isola l'errore di una casella: le altre proseguono comunque", async () => {
+    const casellaRotta = makeCasella({ id: 1, nome: "Rotta", host: undefined });
+    const casellaOk = makeCasella({ id: 2, nome: "OK" });
+    mockProvider.listUnread.mockResolvedValue([]);
+    const db = makeFakeDb({
+      getActiveCaselle: vi.fn().mockResolvedValue([casellaRotta, casellaOk]),
+    });
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await pollAllCaselle(db, "/data/attachments");
+
+    expect(consoleErrorSpy).toHaveBeenCalled();
+    expect(mockProvider.listUnread).toHaveBeenCalledTimes(1); // solo la casella OK
+
+    consoleErrorSpy.mockRestore();
+  });
+
+  it("ritenta listUnread su fallimento transitorio e poi procede", async () => {
+    const casella = makeCasella();
+    mockProvider.listUnread
+      .mockRejectedValueOnce(new Error("connessione persa"))
+      .mockResolvedValueOnce([]);
+    const db = makeFakeDb({
+      getActiveCaselle: vi.fn().mockResolvedValue([casella]),
+    });
+
+    await pollAllCaselle(db, "/data/attachments");
+
+    expect(mockProvider.listUnread).toHaveBeenCalledTimes(2);
+  });
+});

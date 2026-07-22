@@ -10,7 +10,8 @@
     "test:run": "vitest run"
   },
   "dependencies": {
-    "@ai-quotations/shared": "workspace:*"
+    "@ai-quotations/shared": "workspace:*",
+    "drizzle-orm": "^0.36.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
