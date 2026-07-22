@@ -79,9 +79,12 @@ export class ImapMailProvider implements MailProvider {
 
   private toAddressList(header: unknown): { name?: string; address: string }[] {
     if (!header || typeof header !== "object") return [];
-    const obj = header as { value?: { name?: string; address?: string }[] };
-    if (!Array.isArray(obj.value)) return [];
-    return obj.value
+    const objs = Array.isArray(header) ? header : [header];
+    const values = objs.flatMap((obj) => {
+      const o = obj as { value?: { name?: string; address?: string }[] };
+      return Array.isArray(o.value) ? o.value : [];
+    });
+    return values
       .filter((a): a is { name?: string; address: string } => !!a.address)
       .map((a) => ({ name: a.name, address: a.address }));
   }

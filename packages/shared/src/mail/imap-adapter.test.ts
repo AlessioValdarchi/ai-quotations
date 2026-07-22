@@ -180,6 +180,29 @@ describe("ImapMailProvider.fetchMessage", () => {
 
     await expect(provider.fetchMessage("999")).rejects.toThrow("999");
   });
+
+  it("handles mailparser returning an array of AddressObject for to (multiple To: headers)", async () => {
+    mockClient.fetchOne.mockResolvedValue({ source: Buffer.from("raw-rfc822") });
+    vi.mocked(simpleParser).mockResolvedValue({
+      messageId: "<msg-2@example.com>",
+      from: { value: [{ address: "rossi@example.com" }] },
+      to: [
+        { value: [{ address: "preventivi@rivenditore-test.it" }] },
+        { value: [{ address: "backup@rivenditore-test.it" }] },
+      ],
+      subject: "Preventivo",
+      date: new Date(),
+      attachments: [],
+    } as never);
+
+    const provider = makeProvider();
+    const result = await provider.fetchMessage("2");
+
+    expect(result.to).toEqual([
+      { name: undefined, address: "preventivi@rivenditore-test.it" },
+      { name: undefined, address: "backup@rivenditore-test.it" },
+    ]);
+  });
 });
 
 describe("ImapMailProvider.fetchAttachments", () => {
