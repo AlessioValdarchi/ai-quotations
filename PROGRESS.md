@@ -5,10 +5,10 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task completato:** T2.2 — Classificatore email 6 classi
-**Prossimo task previsto:** T2.3 — Estrattore strutturato (diff 4 → Sonnet, extended thinking).
-Skill `email-parsing` già pronta (T2.2). Verificare connessione Postgres MCP a inizio task
-(indicato dal piano per T2.3).
+**Ultimo task completato:** T2.3 — Estrattore strutturato (+ fix mark-as-seen su mail-poller)
+**Prossimo task previsto:** T3.1 — Pipeline embeddings (diff 3 → Sonnet). Serve Postgres MCP
+(già connesso) + Context7 per sintassi pgvector/transformers.js aggiornata. Nota: T2.4/T2.5
+(foto ricambio, altre lingue) restano "innestabili dopo", fuori dal percorso critico del piano.
 
 T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come da piano
 ("con T1.1 (IMAP) copri Gmail e quasi tutti i provider per la demo").
@@ -50,13 +50,55 @@ lato T2.1, non risolvibile da codice); il layer gira oggi solo su Groq, verifica
 tutte le 15 email del corpus.
 
 **Debiti aperti:**
-- Email non-preventivo (spam, ecc.) non hanno alcuna traccia di dedup in DB — se restano
-  "unseen" via IMAP vengono **riclassificate ad ogni ciclo di poll**, una chiamata LLM reale
-  ogni volta. Serve marcare i messaggi come processati (`addLabel`/flag seen, debito latente
-  da T1.1/T1.4) per chiudere il problema di costo/rate-limit.
+- ~~Email non-preventivo riclassificate ad ogni ciclo di poll~~ — **risolto** (fix successivo,
+  vedi voce "mark-as-seen" più sotto).
 - Prompt classificatore validato solo su corpus sintetico, non su email reali di clienti — da
   ripetere quando l'utente prepara il corpus vero.
 - Gemini primario a quota zero (debito ereditato da T2.1).
+
+---
+
+### ✅ Fix — mail-poller marca \Seen dopo classificazione — 2026-07-22
+`apps/worker/src/mail-poller.ts`: `listUnread()` filtra per flag IMAP `\Seen`, non per stato
+DB — senza marcatura esplicita qualunque email lasciata non letta veniva riclassificata (una
+chiamata LLM reale) ad ogni ciclo di `POLL_INTERVAL_MS`, per **qualunque** classe (non solo
+spam: anche i duplicati preventivo pagavano una classify ripetuta prima del controllo dedup).
+Fix: `provider.addLabel(summary.id, "\\Seen")` dopo l'esito completo di ogni messaggio (scarto
+non-preventivo, duplicato, o inserimento+allegati) — non prima, così un errore a metà
+elaborazione lascia il messaggio non letto e viene ritentato al giro dopo invece di perderlo.
+Chiude il debito segnalato in chiusura T2.2. Test: 3 nuovi in `mail-poller.test.ts` (TDD,
+visti fallire prima del fix). Monorepo 89/89.
+
+---
+
+### ✅ T2.3 — Estrattore strutturato — 2026-07-22
+`packages/shared/src/extraction/`: `types.ts` (Zod `ExtractedEmailDataSchema`: righe prodotto
+con marca/modello/descrizioneLibera/quantità, cliente, urgenza, riferimento a ordine passato,
+dati usato per permuta), `extract.ts` (`extractEmailData()`: prompt dalle regole di estrazione
+della skill `email-parsing`, valida SEMPRE l'output con Zod, regola d'oro 7),
+`verify-accuracy-live.ts` (script dal vivo, non nel `test:run` di default). Corpus di test
+(`classifier/test-emails.ts`) esteso con `expectedExtraction` sulle 9 email preventivo/permuta
+— marche/modelli verificati via Postgres MCP contro il catalogo reale del seed.
+
+**Criterio piano:** "Estrazione corretta su tutti i casi facili/medi" → ✅ **verificato dal
+vivo**: 9/9 (100%) contro Groq reale, incluso il caso permuta con dati usato (marca/modello/
+ore). Test Vitest: 9 nuovi. Totale monorepo 86/86 (prima del fix mark-as-seen sopra, poi 89/89).
+
+**Bug reale trovato dal test dal vivo:** Groq restituisce JSON `null` per i campi opzionali
+assenti invece di ometterli — `Zod.optional()` da solo li rigettava (`ZodError`). Fix:
+`.nullish().transform(v => v ?? undefined)` su tutti i campi opzionali dello schema. Trovato
+solo grazie alla verifica dal vivo, i mock non l'avrebbero mai rivelato.
+
+**Decisioni prese:**
+- `marca`/`modello` in ogni riga prodotto = macchina coinvolta (anche per un ricambio: "lama
+  per rasaerba Honda" → marca=Honda), `descrizioneLibera` tiene il testo originale del cliente.
+- Nessun prezzo/valutazione mai estratto (regole d'oro 1 e 5) — solo dati identificativi
+  dell'usato per le permute.
+- Estrazione NON agganciata al poller in questo task (a differenza della classificazione in
+  T2.2) — non richiesto dal piano per T2.3, presumibilmente consumata dal motore prezzi in T3.x.
+
+**Debiti aperti:** estrazione validata solo su corpus sintetico. Nessun "caso difficile" testato
+(fuori criterio piano) — es. email con più prodotti eterogenei nello stesso messaggio.
 
 ---
 
