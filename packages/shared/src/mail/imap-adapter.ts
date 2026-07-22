@@ -130,11 +130,24 @@ export class ImapMailProvider implements MailProvider {
     });
   }
 
-  async createDraft(_input: DraftInput): Promise<{ draftId: string }> {
-    throw new Error("Not implemented (Task 4)");
+  async createDraft(input: DraftInput): Promise<{ draftId: string }> {
+    return this.withConnection(async (client) => {
+      const message =
+        `From: ${this.config.auth.user}\r\n` +
+        `To: ${input.to}\r\n` +
+        `Subject: ${input.subject}\r\n` +
+        `\r\n${input.text}`;
+      const result = await client.append("Drafts", message, ["\Draft"]);
+      if (!result || !result.uid) {
+        throw new Error("Creazione bozza fallita: append non ha restituito un UID");
+      }
+      return { draftId: String(result.uid) };
+    });
   }
 
-  async addLabel(_id: string, _label: string): Promise<void> {
-    throw new Error("Not implemented (Task 4)");
+  async addLabel(id: string, label: string): Promise<void> {
+    await this.withMailbox(async (client) => {
+      await client.messageFlagsAdd(id, [label], { uid: true });
+    });
   }
 }

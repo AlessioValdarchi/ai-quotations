@@ -227,3 +227,56 @@ describe("ImapMailProvider.fetchAttachments", () => {
     expect(Buffer.isBuffer(result[0].content)).toBe(true);
   });
 });
+
+describe("ImapMailProvider.createDraft", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockClient.getMailboxLock.mockResolvedValue({ release: vi.fn() });
+  });
+
+  it("appends to Drafts with the \Draft flag and returns the UID", async () => {
+    mockClient.append.mockResolvedValue({ destination: "Drafts", uid: 42 });
+    const provider = makeProvider();
+
+    const result = await provider.createDraft({
+      to: "cliente@example.com",
+      subject: "RE: Preventivo",
+      text: "In allegato il preventivo.",
+    });
+
+    expect(result).toEqual({ draftId: "42" });
+    expect(mockClient.append).toHaveBeenCalledTimes(1);
+    const [mailbox, content, flags] = mockClient.append.mock.calls[0];
+    expect(mailbox).toBe("Drafts");
+    expect(content).toContain("To: cliente@example.com");
+    expect(content).toContain("Subject: RE: Preventivo");
+    expect(flags).toEqual(["\Draft"]);
+    // createDraft non deve aprire un lock di mailbox (append lavora su un path a sé)
+    expect(mockClient.getMailboxLock).not.toHaveBeenCalled();
+  });
+
+  it("throws if append does not return a UID", async () => {
+    mockClient.append.mockResolvedValue(false);
+    const provider = makeProvider();
+
+    await expect(
+      provider.createDraft({ to: "a@b.it", subject: "S", text: "T" }),
+    ).rejects.toThrow();
+  });
+});
+
+describe("ImapMailProvider.addLabel", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockClient.getMailboxLock.mockResolvedValue({ release: vi.fn() });
+  });
+
+  it("adds the label as an IMAP keyword via messageFlagsAdd", async () => {
+    mockClient.messageFlagsAdd.mockResolvedValue(true);
+    const provider = makeProvider();
+
+    await provider.addLabel("7", "elaborato-ai");
+
+    expect(mockClient.messageFlagsAdd).toHaveBeenCalledWith("7", ["elaborato-ai"], { uid: true });
+  });
+});
