@@ -1,4 +1,5 @@
 import { ImapFlow } from "imapflow";
+import { simpleParser } from "mailparser";
 import type {
   MailProvider,
   MailProviderConfig,
@@ -76,12 +77,54 @@ export class ImapMailProvider implements MailProvider {
     });
   }
 
-  async fetchMessage(_id: string): Promise<MailMessage> {
-    throw new Error("Not implemented (Task 3)");
+  private toAddressList(header: unknown): { name?: string; address: string }[] {
+    if (!header || typeof header !== "object") return [];
+    const obj = header as { value?: { name?: string; address?: string }[] };
+    if (!Array.isArray(obj.value)) return [];
+    return obj.value
+      .filter((a): a is { name?: string; address: string } => !!a.address)
+      .map((a) => ({ name: a.name, address: a.address }));
   }
 
-  async fetchAttachments(_id: string): Promise<MailAttachment[]> {
-    throw new Error("Not implemented (Task 3)");
+  private async parseSource(id: string, client: ImapFlow) {
+    const msg = await client.fetchOne(id, { source: true }, { uid: true });
+    if (!msg || !msg.source) {
+      throw new Error(`Messaggio UID ${id} non trovato`);
+    }
+    return simpleParser(msg.source);
+  }
+
+  async fetchMessage(id: string): Promise<MailMessage> {
+    return this.withMailbox(async (client) => {
+      const parsed = await this.parseSource(id, client);
+      const fromList = this.toAddressList(parsed.from);
+      return {
+        id,
+        messageId: parsed.messageId ?? "",
+        from: fromList[0] ?? { address: "" },
+        to: this.toAddressList(parsed.to),
+        subject: parsed.subject,
+        date: parsed.date ?? new Date(),
+        text: parsed.text,
+        html: parsed.html || undefined,
+        attachments: parsed.attachments.map((a) => ({
+          filename: a.filename,
+          contentType: a.contentType,
+          size: a.size,
+        })),
+      };
+    });
+  }
+
+  async fetchAttachments(id: string): Promise<MailAttachment[]> {
+    return this.withMailbox(async (client) => {
+      const parsed = await this.parseSource(id, client);
+      return parsed.attachments.map((a) => ({
+        filename: a.filename,
+        contentType: a.contentType,
+        content: a.content,
+      }));
+    });
   }
 
   async createDraft(_input: DraftInput): Promise<{ draftId: string }> {

@@ -15,7 +15,12 @@ vi.mock("imapflow", () => ({
   ImapFlow: vi.fn(() => mockClient),
 }));
 
+vi.mock("mailparser", () => ({
+  simpleParser: vi.fn(),
+}));
+
 const { ImapMailProvider } = await import("./imap-adapter.js");
+const { simpleParser } = await import("mailparser");
 
 function makeProvider(overrides: Partial<{ lookbackDays: number; whitelistMittenti: string[] }> = {}) {
   return new ImapMailProvider({
@@ -135,5 +140,67 @@ describe("ImapMailProvider.listUnread", () => {
 
     expect(release).toHaveBeenCalledTimes(1);
     expect(mockClient.logout).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ImapMailProvider.fetchMessage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockClient.getMailboxLock.mockResolvedValue({ release: vi.fn() });
+  });
+
+  it("parses the raw source with mailparser and maps fields", async () => {
+    mockClient.fetchOne.mockResolvedValue({ source: Buffer.from("raw-rfc822") });
+    vi.mocked(simpleParser).mockResolvedValue({
+      messageId: "<msg-1@example.com>",
+      from: { value: [{ name: "Cliente Rossi", address: "rossi@example.com" }] },
+      to: { value: [{ address: "preventivi@rivenditore-test.it" }] },
+      subject: "Preventivo trattore",
+      date: new Date("2026-07-20T09:00:00Z"),
+      text: "Vorrei un preventivo",
+      html: false,
+      attachments: [
+        { filename: "foto.jpg", contentType: "image/jpeg", size: 2048, content: Buffer.from("x") },
+      ],
+    } as never);
+
+    const provider = makeProvider();
+    const result = await provider.fetchMessage("1");
+
+    expect(mockClient.fetchOne).toHaveBeenCalledWith("1", { source: true }, { uid: true });
+    expect(result.id).toBe("1");
+    expect(result.from.address).toBe("rossi@example.com");
+    expect(result.to).toEqual([{ name: undefined, address: "preventivi@rivenditore-test.it" }]);
+    expect(result.attachments).toEqual([{ filename: "foto.jpg", contentType: "image/jpeg", size: 2048 }]);
+  });
+
+  it("throws when the message is not found", async () => {
+    mockClient.fetchOne.mockResolvedValue(false);
+    const provider = makeProvider();
+
+    await expect(provider.fetchMessage("999")).rejects.toThrow("999");
+  });
+});
+
+describe("ImapMailProvider.fetchAttachments", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockClient.getMailboxLock.mockResolvedValue({ release: vi.fn() });
+  });
+
+  it("returns attachment content buffers", async () => {
+    mockClient.fetchOne.mockResolvedValue({ source: Buffer.from("raw-rfc822") });
+    vi.mocked(simpleParser).mockResolvedValue({
+      attachments: [
+        { filename: "foto.jpg", contentType: "image/jpeg", content: Buffer.from("bytes") },
+      ],
+    } as never);
+
+    const provider = makeProvider();
+    const result = await provider.fetchAttachments("1");
+
+    expect(result).toHaveLength(1);
+    expect(result[0].filename).toBe("foto.jpg");
+    expect(Buffer.isBuffer(result[0].content)).toBe(true);
   });
 });
