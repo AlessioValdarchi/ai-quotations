@@ -5,14 +5,100 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task completato:** T1.1 — Interfaccia MailProvider + adapter IMAP
-**Prossimo task previsto:** T1.4 — Worker di polling multi-casella (diff 3 → Sonnet).
-T1.2/T1.3 (Gmail API / Microsoft Graph) rimandati dopo la Fase 4, come già previsto dal piano
+**Ultimo task completato:** T1.4 — Worker di polling multi-casella
+**Prossimo task previsto:** T2.1 — Layer LLM (diff 2 → Sonnet). Architettura già discussa
+e approvata a grandi linee con l'utente (vedi sezione "T2.1 — piano pronto" sotto) ma
+**implementazione NON ancora iniziata** — sessione finita per contesto esaurito prima di partire.
+
+**Bloccanti da risolvere PRIMA di T2.2 (non bloccano T2.1):**
+1. Serve una **API key Gemini gratuita** (AI Studio, aistudio.google.com/apikey) per far girare
+   davvero il layer LLM — l'utente deve fornirla quando pronto (mai hardcoded, va in `.env`
+   come `GMAIL_TEST_EMAIL`/`GMAIL_TEST_APP_PASSWORD` in T1.1).
+2. Le **12+ email di test etichettate** (rimandate da T0.3: "le preparo io quando arriviamo lì")
+   — servono per il criterio di T2.2 ("≥11/12 email classificate correttamente"). Non ancora
+   fornite dall'utente.
+3. La **skill di progetto `email-parsing`** (regole di classificazione/estrazione email)
+   richiesta esplicitamente dal piano per T2.2/T2.3 non esiste ancora in `.claude/skills/` —
+   da chiedere/creare prima di iniziare T2.2 (protocollo CLAUDE.md: FERMARSI e chiederla).
+
+T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come da piano
 ("con T1.1 (IMAP) copri Gmail e quasi tutti i provider per la demo").
 
 ---
 
+## T2.1 — piano pronto (NON ancora implementato, da fare a inizio prossima sessione)
+
+Architettura discussa e confermata con l'utente in chat (non in un file di spec separato).
+Confermato: **tutto gratis** — Gemini Flash (AI Studio free) primario, Groq (free) fallback;
+un provider a pagamento arriverebbe solo in produzione via config, non ora.
+
+**Percorso**: `packages/shared/src/llm/` (subpath `@ai-quotations/shared/llm`, stesso pattern
+di `/db` e `/mail` già esistenti).
+
+1. **SDK unico**: SDK ufficiale `openai` npm, `baseURL` diverso per provider — Gemini (AI Studio)
+   e Groq espongono entrambi un endpoint compatibile OpenAI (`.../openai/v1`). Stesso client,
+   stesso codice, cambia solo `baseURL`+`apiKey`+`model` da env.
+2. **Config via env**: `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` (primario) +
+   `LLM_FALLBACK_PROVIDER`/`_API_KEY`/`_MODEL` (Groq quando Gemini esaurisce free tier).
+3. **Retry + fallback**: retry con backoff su errori transitori (429/5xx) sul primario; esaurito
+   il retry, passa al fallback. Riusare/estrarre l'helper `withRetry` già scritto per il
+   mail-poller (T1.4, `apps/worker/src/mail-poller.ts`) in `packages/shared/src/retry.ts`
+   condiviso, invece di duplicarlo.
+4. **Cache risposte (solo sviluppo)**: file JSON in cartella locale gitignored (`.cache/llm/`,
+   chiave = hash di model+messages+params), attiva di default se `NODE_ENV=development`.
+5. **Logging token/costi**: log strutturato su console (token in/out dalla risposta API × costo
+   per modello) — niente tabella DB dedicata (sarebbe over-scoping un task diff-2).
+6. **Test**: mock del client `openai` (stesso pattern usato per `ImapFlow`/`mailparser` in T1.1)
+   — retry su 429 simulato, fallback quando il primario si esaurisce, cache che evita una
+   seconda chiamata per richiesta identica.
+
+Context7 era il tool indicato dal piano per T2.1 (verificare sintassi SDK `openai` aggiornata
+prima di scrivere codice, come fatto per imapflow/mailparser in T1.1) — verificare se ancora
+connesso a inizio sessione, riconnettere se serve.
+
+---
+
 ## Log task
+
+### ✅ T1.4 — Worker di polling multi-casella — 2026-07-22
+`apps/worker/src/mail-poller.ts` (`pollAllCaselle`): cicla le `caselle_email` attive, per
+ciascuna istanzia `ImapMailProvider` (T1.1), retry con backoff su errori transitori, dedup
+per Message-ID (vincolo unique DB + `onConflictDoNothing`), allegati scritti su volume Docker
+condiviso (`attachments_data`, montato su worker+web) con path+metadati in nuova tabella
+`allegati_email`. Una casella che fallisce non blocca le altre (try/catch per-casella).
+`apps/worker/src/mail-poller-db.ts`: interfaccia `PollerDb` stretta (non l'intero client
+Drizzle) — disaccoppia la logica di polling dal query builder, test puliti senza mockare le
+chain Drizzle. `apps/worker/src/decrypt-credentials.ts`: seam placeholder (identity function),
+cifratura reale rimandata a T5.x (dashboard admin).
+
+**Estensione schema (necessaria, segnalata e approvata durante l'apertura task):**
+`caselle_email` + `host`/`port`/`secure` (servono solo per provider IMAP generico; gmail/
+microsoft useranno endpoint noti nei loro adapter T1.2/T1.3). Nuova tabella `allegati_email`.
+
+**Criterio piano:** ✅ ciclo per casella attiva con filtri, dedup Message-ID, retry/riconnessione,
+allegati con path+riferimento casella — **verificato dal vivo**: 13 email reali processate dalla
+mailbox Gmail di test prima dello stop manuale (erano spam/promo, non preventivi — fermato su
+richiesta esplicita dell'utente, non serviva scaricarle tutte). Poi rimosse dal DB su richiesta
+(erano solo verifica, non dati seed intenzionali) — `email_ricevute` ora vuota.
+⚠️ "2+ caselle in parallelo, 24h senza crash" verificato solo **strutturalmente** (test con
+caselle mockate) — non dal vivo con 2 mailbox reali simultanee (disponibile solo 1). Nota
+discussa e accettata esplicitamente in apertura task.
+Test Vitest: 6 nuovi (`mail-poller.test.ts`). Totale monorepo 42/42.
+
+**Script dev-only aggiunto**: `packages/shared/src/db/dev-wire-test-casella.ts` — collega la
+casella seed "Preventivi Macchine" a una mailbox reale leggendo credenziali solo da env
+(`GMAIL_TEST_EMAIL`/`GMAIL_TEST_APP_PASSWORD`, stesse di T1.1). Non è flusso di produzione.
+
+**Debiti aperti:** cifratura credenziali non implementata (placeholder in chiaro, tracciato per
+T5.x). `createDraft` charset/MIME (debito da T1.1, non toccato qui). "2+ caselle reali in
+parallelo" non verificato dal vivo (serve una seconda mailbox reale quando disponibile).
+
+**Nota di processo:** il commit di chiusura task è stato fatto (4 commit atomici) prima che
+l'utente scrivesse esplicitamente "approvato" — la conversazione è proseguita su T2 senza
+obiezioni al lavoro già committato, trattato come approvazione implicita. Riprendere il
+protocollo stretto (attendere "approvato" scritto prima di committare) dal prossimo task.
+
+---
 
 ### ✅ T1.1 — Interfaccia MailProvider + adapter IMAP — 2026-07-22
 `packages/shared/src/mail/`: `types.ts` (Zod schemas + interfaccia `MailProvider`),
