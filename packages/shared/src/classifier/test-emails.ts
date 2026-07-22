@@ -12,12 +12,23 @@ import type { EmailClass } from "./types.js";
 
 export type { EmailClass };
 
+// Estrazione attesa (T2.3), solo sulle email di classe preventivo/permuta — le altre classi
+// non passano mai per l'estrattore. Sottoinsieme di campi, confrontati con match tollerante
+// (case-insensitive) dallo script di verifica dal vivo, non con uguaglianza stretta sull'intero
+// oggetto ExtractedEmailData.
+export interface ExpectedExtraction {
+  prodotti: Array<{ marca?: string; modello?: string; quantita?: number }>;
+  urgente: boolean;
+  usato?: { marca?: string; modello?: string; oreLavoro?: number };
+}
+
 export interface LabeledEmailFixture {
   id: string;
   from: string;
   subject: string;
   body: string;
   expectedClass: EmailClass;
+  expectedExtraction?: ExpectedExtraction;
 }
 
 export const labeledTestEmails: LabeledEmailFixture[] = [
@@ -27,6 +38,10 @@ export const labeledTestEmails: LabeledEmailFixture[] = [
     subject: "Richiesta preventivo trattore Same",
     body: "Buongiorno,\nsono interessato al trattore Same Dorado3 90 CVT. Potreste dirmi il prezzo e se ne avete uno disponibile in pronta consegna? Grazie, Mario Bianchi",
     expectedClass: "preventivo_macchina",
+    expectedExtraction: {
+      prodotti: [{ marca: "Same", modello: "Dorado3 90 CVT", quantita: 1 }],
+      urgente: false,
+    },
   },
   {
     id: "02",
@@ -34,6 +49,10 @@ export const labeledTestEmails: LabeledEmailFixture[] = [
     subject: "Motosega Stihl MS 291",
     body: "Salve, vorrei un preventivo per la motosega Stihl MS 291 professionale. Mi servirebbe entro fine mese per la potatura. Cordiali saluti",
     expectedClass: "preventivo_macchina",
+    expectedExtraction: {
+      prodotti: [{ marca: "Stihl", modello: "MS 291", quantita: 1 }],
+      urgente: false,
+    },
   },
   {
     id: "03",
@@ -41,6 +60,10 @@ export const labeledTestEmails: LabeledEmailFixture[] = [
     subject: "Info rasaerba Honda",
     body: "Ciao, quanto costa il rasaerba Honda HRX 476C? Ce l'avete in negozio?",
     expectedClass: "preventivo_macchina",
+    expectedExtraction: {
+      prodotti: [{ marca: "Honda", modello: "HRX 476C", quantita: 1 }],
+      urgente: false,
+    },
   },
   {
     id: "04",
@@ -48,6 +71,10 @@ export const labeledTestEmails: LabeledEmailFixture[] = [
     subject: "Urgente - decespugliatore Husqvarna",
     body: "Buonasera, ci serve con urgenza un decespugliatore Husqvarna 143R-II, il nostro si è rotto e abbiamo lavori in corso. Fatemi sapere disponibilità e prezzo il prima possibile.",
     expectedClass: "preventivo_macchina",
+    expectedExtraction: {
+      prodotti: [{ marca: "Husqvarna", modello: "143R-II", quantita: 1 }],
+      urgente: true,
+    },
   },
   {
     id: "05",
@@ -55,6 +82,10 @@ export const labeledTestEmails: LabeledEmailFixture[] = [
     subject: "Catena motosega Stihl 250",
     body: "Buongiorno, mi serve una catena di ricambio per la mia motosega Stihl MS 250, barra da 40cm. Quanto costa e l'avete disponibile?",
     expectedClass: "preventivo_ricambio",
+    expectedExtraction: {
+      prodotti: [{ marca: "Stihl", modello: "MS 250", quantita: 1 }],
+      urgente: false,
+    },
   },
   {
     id: "06",
@@ -62,6 +93,10 @@ export const labeledTestEmails: LabeledEmailFixture[] = [
     subject: "Lama rasaerba Husqvarna LC 353V",
     body: "Salve, dovrei sostituire la lama del mio rasaerba Husqvarna LC 353V. Potete darmi un preventivo per il ricambio originale?",
     expectedClass: "preventivo_ricambio",
+    expectedExtraction: {
+      prodotti: [{ marca: "Husqvarna", modello: "LC 353V", quantita: 1 }],
+      urgente: false,
+    },
   },
   {
     id: "07",
@@ -69,6 +104,10 @@ export const labeledTestEmails: LabeledEmailFixture[] = [
     subject: "Ricambio codice FA-014",
     body: "Buongiorno, ho bisogno del filtro aria codice FA-014, credo sia per il mio trattore New Holland T5.100. Mi confermate prezzo e disponibilità?",
     expectedClass: "preventivo_ricambio",
+    expectedExtraction: {
+      prodotti: [{ marca: "New Holland", modello: "T5.100", quantita: 1 }],
+      urgente: false,
+    },
   },
   {
     id: "08",
@@ -76,6 +115,11 @@ export const labeledTestEmails: LabeledEmailFixture[] = [
     subject: "Permuta trattore usato",
     body: "Buongiorno, vorrei valutare l'acquisto di un Deutz-Fahr Agrotron 6130 dando in permuta il mio Same Explorer3 100 attuale, circa 3000 ore di lavoro, ottimo stato. Cosa mi offrite?",
     expectedClass: "permuta",
+    expectedExtraction: {
+      prodotti: [{ marca: "Deutz-Fahr", modello: "Agrotron 6130", quantita: 1 }],
+      urgente: false,
+      usato: { marca: "Same", modello: "Explorer3 100", oreLavoro: 3000 },
+    },
   },
   {
     id: "09",
@@ -83,6 +127,11 @@ export const labeledTestEmails: LabeledEmailFixture[] = [
     subject: "Cambio decespugliatore vecchio",
     body: "Salve, ho un vecchio decespugliatore Stihl FS 55 che vorrei dare indietro per prendere il nuovo modello a batteria FS 460 C-EM. Quanto mi riconoscete per l'usato?",
     expectedClass: "permuta",
+    expectedExtraction: {
+      prodotti: [{ marca: "Stihl", modello: "FS 460 C-EM", quantita: 1 }],
+      urgente: false,
+      usato: { marca: "Stihl", modello: "FS 55" },
+    },
   },
   {
     id: "10",

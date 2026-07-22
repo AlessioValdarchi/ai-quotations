@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { labeledTestEmails, type EmailClass } from "./test-emails.js";
+import { QUOTE_CLASSES } from "./types.js";
 
 const ALL_CLASSES: EmailClass[] = [
   "preventivo_macchina",
@@ -31,6 +32,17 @@ describe("labeledTestEmails (T2.2 synthetic corpus)", () => {
     for (const e of labeledTestEmails) {
       expect(e.subject.length).toBeGreaterThan(0);
       expect(e.body.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("has expectedExtraction (T2.3) on quote-class emails only, with at least one prodotto", () => {
+    for (const e of labeledTestEmails) {
+      if (QUOTE_CLASSES.includes(e.expectedClass)) {
+        expect(e.expectedExtraction).toBeDefined();
+        expect(e.expectedExtraction!.prodotti.length).toBeGreaterThan(0);
+      } else {
+        expect(e.expectedExtraction).toBeUndefined();
+      }
     }
   });
 });

@@ -8,7 +8,8 @@
     "./db": "./src/db/index.ts",
     "./mail": "./src/mail/index.ts",
     "./llm": "./src/llm/index.ts",
-    "./classifier": "./src/classifier/index.ts"
+    "./classifier": "./src/classifier/index.ts",
+    "./extraction": "./src/extraction/index.ts"
   },
   "scripts": {
     "test": "vitest",
@@ -19,7 +20,8 @@
     "db:dev-wire-test-casella": "node --import tsx src/db/dev-wire-test-casella.ts",
     "mail:verify-live": "node --import tsx src/mail/verify-live.ts",
     "llm:verify-live": "node --env-file=../../.env --import tsx src/llm/verify-live.ts",
-    "classifier:verify-accuracy": "node --env-file=../../.env --import tsx src/classifier/verify-accuracy-live.ts"
+    "classifier:verify-accuracy": "node --env-file=../../.env --import tsx src/classifier/verify-accuracy-live.ts",
+    "extraction:verify-accuracy": "node --env-file=../../.env --import tsx src/extraction/verify-accuracy-live.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.36.0",
