@@ -1,0 +1,139 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+const mockClient = {
+  connect: vi.fn().mockResolvedValue(undefined),
+  logout: vi.fn().mockResolvedValue(undefined),
+  getMailboxLock: vi.fn().mockResolvedValue({ release: vi.fn() }),
+  search: vi.fn(),
+  fetch: vi.fn(),
+  fetchOne: vi.fn(),
+  append: vi.fn(),
+  messageFlagsAdd: vi.fn(),
+};
+
+vi.mock("imapflow", () => ({
+  ImapFlow: vi.fn(() => mockClient),
+}));
+
+const { ImapMailProvider } = await import("./imap-adapter.js");
+
+function makeProvider(overrides: Partial<{ lookbackDays: number; whitelistMittenti: string[] }> = {}) {
+  return new ImapMailProvider({
+    host: "imap.test",
+    port: 993,
+    secure: true,
+    auth: { user: "u@example.com", pass: "p" },
+    cartella: "INBOX",
+    lookbackDays: overrides.lookbackDays ?? 2,
+    whitelistMittenti: overrides.whitelistMittenti ?? [],
+  });
+}
+
+describe("ImapMailProvider.listUnread", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockClient.getMailboxLock.mockResolvedValue({ release: vi.fn() });
+  });
+
+  it("searches with SINCE computed from lookbackDays and seen:false", async () => {
+    mockClient.search.mockResolvedValue([]);
+    const provider = makeProvider({ lookbackDays: 2 });
+
+    await provider.listUnread();
+
+    expect(mockClient.connect).toHaveBeenCalledTimes(1);
+    expect(mockClient.getMailboxLock).toHaveBeenCalledWith("INBOX");
+    expect(mockClient.search).toHaveBeenCalledTimes(1);
+    const [criteria, options] = mockClient.search.mock.calls[0];
+    expect(criteria.seen).toBe(false);
+    expect(options).toEqual({ uid: true });
+
+    const expectedSince = new Date();
+    expectedSince.setDate(expectedSince.getDate() - 2);
+    expect(criteria.since.toDateString()).toBe(expectedSince.toDateString());
+    expect(mockClient.logout).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns empty array without fetching when search finds nothing", async () => {
+    mockClient.search.mockResolvedValue([]);
+    const provider = makeProvider();
+
+    const result = await provider.listUnread();
+
+    expect(result).toEqual([]);
+    expect(mockClient.fetch).not.toHaveBeenCalled();
+  });
+
+  it("maps envelope fields into MailMessageSummary", async () => {
+    mockClient.search.mockResolvedValue([1]);
+    mockClient.fetch.mockImplementation(async function* () {
+      yield {
+        uid: 1,
+        envelope: {
+          from: [{ name: "Cliente Rossi", address: "rossi@example.com" }],
+          messageId: "<msg-1@example.com>",
+          subject: "Preventivo trattore",
+          date: new Date("2026-07-20T09:00:00Z"),
+        },
+      };
+    });
+    const provider = makeProvider();
+
+    const result = await provider.listUnread();
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      id: "1",
+      messageId: "<msg-1@example.com>",
+      from: { name: "Cliente Rossi", address: "rossi@example.com" },
+      subject: "Preventivo trattore",
+    });
+  });
+
+  it("filters out senders not in whitelistMittenti", async () => {
+    mockClient.search.mockResolvedValue([1, 2]);
+    mockClient.fetch.mockImplementation(async function* () {
+      yield {
+        uid: 1,
+        envelope: { from: [{ address: "ok@fornitore-test.it" }], messageId: "<1>", date: new Date() },
+      };
+      yield {
+        uid: 2,
+        envelope: { from: [{ address: "sconosciuto@altrodominio.it" }], messageId: "<2>", date: new Date() },
+      };
+    });
+    const provider = makeProvider({ whitelistMittenti: ["fornitore-test.it"] });
+
+    const result = await provider.listUnread();
+
+    expect(result).toHaveLength(1);
+    expect(result[0].from.address).toBe("ok@fornitore-test.it");
+  });
+
+  it("does not filter when whitelistMittenti is empty", async () => {
+    mockClient.search.mockResolvedValue([1]);
+    mockClient.fetch.mockImplementation(async function* () {
+      yield {
+        uid: 1,
+        envelope: { from: [{ address: "chiunque@dominio.it" }], messageId: "<1>", date: new Date() },
+      };
+    });
+    const provider = makeProvider({ whitelistMittenti: [] });
+
+    const result = await provider.listUnread();
+
+    expect(result).toHaveLength(1);
+  });
+
+  it("releases the mailbox lock and logs out even if search throws", async () => {
+    const release = vi.fn();
+    mockClient.getMailboxLock.mockResolvedValue({ release });
+    mockClient.search.mockRejectedValue(new Error("network error"));
+    const provider = makeProvider();
+
+    await expect(provider.listUnread()).rejects.toThrow("network error");
+
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(mockClient.logout).toHaveBeenCalledTimes(1);
+  });
+});
