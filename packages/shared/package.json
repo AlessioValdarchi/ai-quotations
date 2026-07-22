@@ -9,7 +9,8 @@
     "./mail": "./src/mail/index.ts",
     "./llm": "./src/llm/index.ts",
     "./classifier": "./src/classifier/index.ts",
-    "./extraction": "./src/extraction/index.ts"
+    "./extraction": "./src/extraction/index.ts",
+    "./embeddings": "./src/embeddings/index.ts"
   },
   "scripts": {
     "test": "vitest",
@@ -17,13 +18,16 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --import tsx src/db/migrate.ts",
     "db:seed": "node --import tsx src/db/seed.ts",
+    "db:embed-catalog": "node --import tsx src/db/embed-catalog.ts",
     "db:dev-wire-test-casella": "node --import tsx src/db/dev-wire-test-casella.ts",
     "mail:verify-live": "node --import tsx src/mail/verify-live.ts",
     "llm:verify-live": "node --env-file=../../.env --import tsx src/llm/verify-live.ts",
     "classifier:verify-accuracy": "node --env-file=../../.env --import tsx src/classifier/verify-accuracy-live.ts",
-    "extraction:verify-accuracy": "node --env-file=../../.env --import tsx src/extraction/verify-accuracy-live.ts"
+    "extraction:verify-accuracy": "node --env-file=../../.env --import tsx src/extraction/verify-accuracy-live.ts",
+    "embeddings:verify-live": "node --import tsx src/embeddings/verify-live.ts"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.2.0",
     "drizzle-orm": "^0.36.0",
     "imapflow": "^1.4.7",
     "mailparser": "^3.9.14",

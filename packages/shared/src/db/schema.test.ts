@@ -53,6 +53,14 @@ describe("drizzle schema migrations", () => {
     expect(sql).toContain('"lookback_days" integer DEFAULT 2 NOT NULL');
   });
 
+  it("enables the pgvector extension and adds a 384-dim embedding column with HNSW cosine index on prodotti (T3.1)", () => {
+    expect(sql).toContain('CREATE EXTENSION IF NOT EXISTS "vector"');
+    expect(sql).toContain('ALTER TABLE "prodotti" ADD COLUMN "embedding" vector(384)');
+    expect(sql).toContain(
+      'CREATE INDEX IF NOT EXISTS "prodotti_embedding_idx" ON "prodotti" USING hnsw ("embedding" vector_cosine_ops)',
+    );
+  });
+
   it("enforces unique assignment per utente/casella (base RBAC T5.1)", () => {
     expect(sql).toContain(
       'CONSTRAINT "assegnazioni_utente_casella_unique" UNIQUE("utente_id","casella_id")',

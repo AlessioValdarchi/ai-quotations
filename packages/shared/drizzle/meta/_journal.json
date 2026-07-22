@@ -15,6 +15,13 @@
       "when": 1784722608690,
       "tag": "0001_flowery_zaladane",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1784754221562,
+      "tag": "0002_steady_scrambler",
+      "breakpoints": true
     }
   ]
 }

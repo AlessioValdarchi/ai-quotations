@@ -9,6 +9,8 @@ import {
   timestamp,
   jsonb,
   unique,
+  index,
+  vector,
 } from "drizzle-orm/pg-core";
 
 export const prodottoTipoEnum = pgEnum("prodotto_tipo", [
@@ -132,11 +134,20 @@ export const prodotti = pgTable(
     unitaMisura: varchar("unita_misura", { length: 16 }).notNull().default("pz"),
     disponibilita: integer().notNull().default(0),
     attivo: boolean().notNull().default(true),
+    // Embedding semantico (T3.1, multilingual-e5-small, 384 dim) — nullable per permettere
+    // re-index incrementale: NULL = da (ri)indicizzare, vedi db/embed-catalog.ts.
+    embedding: vector("embedding", { dimensions: 384 }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
   },
-  (table) => [unique("prodotti_codice_unique").on(table.codice)],
+  (table) => [
+    unique("prodotti_codice_unique").on(table.codice),
+    index("prodotti_embedding_idx").using(
+      "hnsw",
+      table.embedding.op("vector_cosine_ops"),
+    ),
+  ],
 );
 
 export const compatibilita = pgTable(

@@ -11,3 +11,5 @@ overrides:
 onlyBuiltDependencies:
   - esbuild
   - sharp
+  - onnxruntime-node
+  - protobufjs
