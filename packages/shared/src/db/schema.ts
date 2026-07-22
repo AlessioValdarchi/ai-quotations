@@ -61,11 +61,16 @@ export const utenti = pgTable(
 
 // RBAC: config per casella (T5.1). Credenziali sempre cifrate (regola d'oro 4),
 // mai testo in chiaro; lookback_days/whitelist applicati a livello di fetch (regola 6).
+// host/port servono solo per provider='imap' (ogni server IMAP è diverso); gmail/microsoft
+// useranno endpoint noti nei rispettivi adapter (T1.2/T1.3), non servono qui.
 export const caselleEmail = pgTable("caselle_email", {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
   nome: varchar({ length: 256 }).notNull(),
   provider: providerCasellaEnum().notNull(),
   indirizzo: varchar({ length: 256 }).notNull(),
+  host: varchar({ length: 256 }),
+  port: integer(),
+  secure: boolean().notNull().default(true),
   credenzialiCifrate: text("credenziali_cifrate").notNull(),
   cartella: varchar({ length: 256 }).notNull().default("INBOX"),
   lookbackDays: integer("lookback_days").notNull().default(2),
@@ -181,6 +186,22 @@ export const emailRicevute = pgTable(
     ),
   ],
 );
+
+// Allegati email: contenuto su volume Docker condiviso (worker scrive, web legge),
+// qui solo path + metadati (mai il blob nel DB).
+export const allegatiEmail = pgTable("allegati_email", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  emailId: integer("email_id")
+    .notNull()
+    .references(() => emailRicevute.id, { onDelete: "cascade" }),
+  filename: varchar({ length: 256 }),
+  contentType: varchar("content_type", { length: 128 }).notNull(),
+  size: integer().notNull(),
+  path: text().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
 
 export const preventiviGenerati = pgTable("preventivi_generati", {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
