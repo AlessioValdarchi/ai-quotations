@@ -5,12 +5,63 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task completato:** T0.3 — Dati mock settore agricolo
-**Prossimo task previsto:** T1.1 — Interfaccia MailProvider + adapter IMAP (diff 2 → Sonnet)
+**Ultimo task completato:** T1.1 — Interfaccia MailProvider + adapter IMAP
+**Prossimo task previsto:** T1.4 — Worker di polling multi-casella (diff 3 → Sonnet).
+T1.2/T1.3 (Gmail API / Microsoft Graph) rimandati dopo la Fase 4, come già previsto dal piano
+("con T1.1 (IMAP) copri Gmail e quasi tutti i provider per la demo").
 
 ---
 
 ## Log task
+
+### ✅ T1.1 — Interfaccia MailProvider + adapter IMAP — 2026-07-22
+`packages/shared/src/mail/`: `types.ts` (Zod schemas + interfaccia `MailProvider`),
+`imap-adapter.ts` (`ImapMailProvider`, tutti i 5 metodi: listUnread, fetchMessage,
+fetchAttachments, createDraft, addLabel), `index.ts` (barrel, subpath
+`@ai-quotations/shared/mail`, isolato da `.` root per non trascinare `imapflow`/`mailparser`
+nel bundle web), `verify-live.ts` (script di verifica manuale, credenziali solo da env).
+Eseguito con `superpowers:subagent-driven-development` in un worktree isolato (6 task,
+implementer + reviewer per task, review finale whole-branch), poi merge fast-forward su `master`.
+
+**Criterio piano:** legge la casella reale rispettando la finestra di 2 giorni, email fuori
+finestra ignorate → ✅ **verificato dal vivo** su `valdanito994@gmail.com` (Gmail, App Password):
+15 email reali trovate, tutte datate 2026-07-20/22 (finestra corretta da oggi 22/07). Filtri
+(cartella/lookback_days/whitelist) applicati sempre a livello di fetch (regola d'oro 6), mai dopo.
+Test Vitest: 34 nuovi sul modulo mail (mock di `ImapFlow`/`mailparser`, nessuna rete reale).
+Totale monorepo 37/37.
+
+**Decisioni prese:**
+- `id` = UID IMAP stringificato, `messageId` separato (RFC822) — mai confusi, servono a scopi diversi.
+- `ImapMailProvider` prende un config **già decifrato** — decifratura reale di
+  `caselle_email.credenziali_cifrate` resta fuori scope (arriva quando esiste una dashboard
+  admin per inserire caselle, T1.4/T5.x). Le credenziali Gmail fornite in questa sessione sono
+  **solo per la verifica live di questo task**, non un flusso di produzione.
+- `createDraft` usa `withConnection` (niente lock mailbox, `append` lavora su path a sé);
+  `addLabel`/`fetchMessage`/`fetchAttachments`/`listUnread` usano `withMailbox`.
+- `createDraft` non invia mai (regola d'oro 2) — solo `APPEND` IMAP con flag `\Draft`.
+
+**Incidente di processo (risolto, nessuna perdita dati):** un subagent implementer ha committato
+Task 1 su `master` invece che sul worktree isolato (il prompt diceva "lavora da: <path>" solo in
+prosa, non bastava). Corretto spostando il commit sul branch giusto e riportando `master`
+indietro; da Task 2 in poi aggiunto un guardrail esplicito nel prompt (verifica
+`git branch --show-current` prima di ogni commit) — non si è più ripetuto.
+
+**Debiti aperti (tracciati per quando `createDraft` viene davvero collegato, T1.4+):**
+- `createDraft` non gestisce charset UTF-8/MIME né codifica RFC2047 del subject — testo italiano
+  accentato (à/è/ì/ò/ù) si corromperebbe nella bozza salvata. Latente: nessuno chiama ancora
+  `createDraft`. Da risolvere prima di usarlo con contenuto reale.
+- Cartella "Drafts" hardcoded in `createDraft` — Gmail usa `[Gmail]/Drafts`, altri server variano.
+  Da rendere configurabile/SPECIAL-USE quando `createDraft` viene wired.
+- Whitelist mittenti a substring-match (non domain-exact) — scelta deliberata di semplicità dal
+  piano, non un bug.
+- `listUnread` scarta silenziosamente un messaggio senza `envelope.from.address` (nessun log);
+  `fetchMessage` invece restituisce `from: {address: ""}` per lo stesso caso — asimmetria minore
+  tra i due path di lettura.
+- Output mailparser non ripassato attraverso gli schemi Zod di `types.ts` al ritorno di
+  `fetchMessage` — varrebbe la pena validare il confine di fiducia esterno (IMAP/mailparser)
+  con `MailMessageSchema.parse(...)`, coerente con la disciplina "schema-first" del progetto.
+
+---
 
 ### ✅ T0.3 — Dati mock settore agricolo — 2026-07-22
 Seed idempotente in `packages/shared/src/db/seed.ts` (logica DB) +
