@@ -26,8 +26,11 @@ services:
     environment:
       NODE_ENV: ${NODE_ENV:-development}
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-ai_quotations}
+      ATTACHMENTS_DIR: /data/attachments
     ports:
       - "3000:3000"
+    volumes:
+      - attachments_data:/data/attachments
     depends_on:
       postgres:
         condition: service_healthy
@@ -48,6 +51,9 @@ services:
       NODE_ENV: ${NODE_ENV:-development}
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-ai_quotations}
       WORKER_PORT: 3001
+      ATTACHMENTS_DIR: /data/attachments
+    volumes:
+      - attachments_data:/data/attachments
     depends_on:
       postgres:
         condition: service_healthy
@@ -61,6 +67,7 @@ services:
 
 volumes:
   postgres_data:
+  attachments_data:
 
 networks:
   ai-quotations:

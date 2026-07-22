@@ -27,6 +27,9 @@ pids/
 *.seed
 *.pid.lock
 
+# Allegati email scaricati (dati reali, mai committare)
+/data/attachments/
+
 # IDE
 .vscode/
 .idea/
