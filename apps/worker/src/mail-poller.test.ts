@@ -244,4 +244,79 @@ describe("pollAllCaselle", () => {
       expect.objectContaining({ classificazione: "preventivo_macchina" }),
     );
   });
+
+  it("marca come letta (\\Seen) un'email scartata come non-preventivo, per non riclassificarla al giro dopo", async () => {
+    const casella = makeCasella();
+    mockProvider.listUnread.mockResolvedValue([
+      { id: "1", messageId: "<msg-spam>", from: { address: "spam@example.com" }, date: new Date() },
+    ]);
+    mockProvider.fetchMessage.mockResolvedValue({
+      id: "1",
+      messageId: "<msg-spam>",
+      from: { address: "spam@example.com" },
+      to: [],
+      subject: "Offerta imperdibile",
+      date: new Date(),
+      text: "Compra ora",
+      attachments: [],
+    });
+    mockClassifyEmail.mockResolvedValue({ class: "spam", confidence: 0.99 });
+    const db = makeFakeDb({ getActiveCaselle: vi.fn().mockResolvedValue([casella]) });
+
+    await pollAllCaselle(db, "/data/attachments", llmConfig);
+
+    expect(mockProvider.addLabel).toHaveBeenCalledWith("1", "\\Seen");
+  });
+
+  it("marca come letta (\\Seen) un'email preventivo dopo averla inserita ed elaborata", async () => {
+    const casella = makeCasella();
+    mockProvider.listUnread.mockResolvedValue([
+      { id: "1", messageId: "<msg-1>", from: { address: "a@b.it" }, date: new Date() },
+    ]);
+    mockProvider.fetchMessage.mockResolvedValue({
+      id: "1",
+      messageId: "<msg-1>",
+      from: { address: "a@b.it" },
+      to: [],
+      subject: "Preventivo trattore",
+      date: new Date(),
+      text: "Vorrei un preventivo",
+      attachments: [],
+    });
+    mockClassifyEmail.mockResolvedValue({ class: "preventivo_macchina", confidence: 0.95 });
+    const db = makeFakeDb({
+      getActiveCaselle: vi.fn().mockResolvedValue([casella]),
+      insertEmailIfNew: vi.fn().mockResolvedValue({ id: 1 }),
+    });
+
+    await pollAllCaselle(db, "/data/attachments", llmConfig);
+
+    expect(mockProvider.addLabel).toHaveBeenCalledWith("1", "\\Seen");
+  });
+
+  it("marca come letta (\\Seen) anche un'email preventivo già duplicata", async () => {
+    const casella = makeCasella();
+    mockProvider.listUnread.mockResolvedValue([
+      { id: "1", messageId: "<msg-1>", from: { address: "a@b.it" }, date: new Date() },
+    ]);
+    mockProvider.fetchMessage.mockResolvedValue({
+      id: "1",
+      messageId: "<msg-1>",
+      from: { address: "a@b.it" },
+      to: [],
+      subject: "Preventivo trattore",
+      date: new Date(),
+      text: "Vorrei un preventivo",
+      attachments: [],
+    });
+    mockClassifyEmail.mockResolvedValue({ class: "preventivo_macchina", confidence: 0.95 });
+    const db = makeFakeDb({
+      getActiveCaselle: vi.fn().mockResolvedValue([casella]),
+      insertEmailIfNew: vi.fn().mockResolvedValue(undefined), // già presente
+    });
+
+    await pollAllCaselle(db, "/data/attachments", llmConfig);
+
+    expect(mockProvider.addLabel).toHaveBeenCalledWith("1", "\\Seen");
+  });
 });

@@ -45,7 +45,12 @@ async function pollCasella(
       subject: full.subject,
       body: full.text ?? full.html,
     });
-    if (!QUOTE_CLASSES.includes(classification.class)) continue; // non genera preventivo, non persistere
+    if (!QUOTE_CLASSES.includes(classification.class)) {
+      // Non genera preventivo, non persistere — ma segna comunque come letta, altrimenti
+      // listUnread() la ripresenta (e la riclassifica) ad ogni ciclo successivo.
+      await withRetry(() => provider.addLabel(summary.id, "\\Seen"));
+      continue;
+    }
 
     const inserted = await pollerDb.insertEmailIfNew({
       casellaId: casella.id,
@@ -57,7 +62,12 @@ async function pollCasella(
       classificazione: classification.class,
     });
 
-    if (!inserted) continue; // già processata (dedup per casella+message_id)
+    if (!inserted) {
+      // Già processata (dedup per casella+message_id) — marca come letta comunque, nel caso
+      // il flag non fosse stato applicato la volta scorsa (es. crash tra insert e addLabel).
+      await withRetry(() => provider.addLabel(summary.id, "\\Seen"));
+      continue;
+    }
 
     const attachments = await withRetry(() => provider.fetchAttachments(summary.id));
     for (const attachment of attachments) {
@@ -75,6 +85,8 @@ async function pollCasella(
         path: filePath,
       });
     }
+
+    await withRetry(() => provider.addLabel(summary.id, "\\Seen"));
   }
 }
 
