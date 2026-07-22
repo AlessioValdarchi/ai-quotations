@@ -5,41 +5,60 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task completato:** T2.1 — Layer LLM
-**Prossimo task previsto:** T2.2 — Classificatore 6 classi (diff 3 → Sonnet).
-
-**Bloccanti T2.2 risolti in apertura task:**
-1. **API key Gemini**: fornita dall'utente, ma il progetto Google associato ha **quota free
-   tier a 0** per qualunque modello Gemini corrente (`gemini-2.0-flash`, `-lite`; `2.5-flash`
-   404 "no longer available to new users"; `1.5-flash` dismesso) — confermato via curl diretto
-   sull'endpoint, non un problema di formato chiave o di codice. Root cause: account/progetto
-   nuovo, restrizione lato Google non risolvibile da qui. **Chiave Groq fornita e verificata
-   dal vivo come fallback funzionante** — il layer LLM oggi gira davvero solo su Groq finché
-   Google non sblocca la quota Gemini (nessun cambio di codice necessario quando succede).
-2. **12+ email di test etichettate**: l'utente ha esplicitamente autorizzato un **corpus
-   sintetico** al posto di quello reale rimandato da T0.3 (deviazione dal piano, autorizzata
-   in chat 2026-07-22, non dall'utente in prima persona) — vedi voce T2.2 nel Log task.
-3. **Skill `email-parsing`**: creata in `.claude/skills/email-parsing/SKILL.md` (creazione
-   autorizzata esplicitamente dall'utente, deviazione dal protocollo standard che avrebbe
-   richiesto di fermarsi e chiedere il contenuto).
+**Ultimo task completato:** T2.2 — Classificatore email 6 classi
+**Prossimo task previsto:** T2.3 — Estrattore strutturato (diff 4 → Sonnet, extended thinking).
+Skill `email-parsing` già pronta (T2.2). Verificare connessione Postgres MCP a inizio task
+(indicato dal piano per T2.3).
 
 T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come da piano
 ("con T1.1 (IMAP) copri Gmail e quasi tutti i provider per la demo").
 
-**Decisione architetturale importante (2026-07-22, da applicare in T2.2):** oggi
-`mail-poller.ts` scarica e persiste **tutte** le email non lette nella finestra (filtrate solo
-per whitelist mittenti, nessuna classificazione contenuto). L'utente ha chiesto esplicitamente
-che il design finale scarichi/persista **solo i preventivi** (preventivo_macchina/ricambio,
-probabilmente permuta) — non "scarica tutto poi classifica dopo". Quando si implementa T2.2,
-la classificazione va agganciata nel flusso di `pollCasella` **prima** dell'insert in
-`email_ricevute`/prima di `fetchAttachments`: le classi che non contano (spam, ecc.) vanno
-saltate, non salvate per intero. Vedi memoria di progetto per dettagli.
-**Nel frattempo: NON rilanciare test di scaricamento live contro la mailbox reale finché questa
-classificazione non esiste** (già successo in T1.4, causava spam inutile nel DB).
-
 ---
 
 ## Log task
+
+### ✅ T2.2 — Classificatore email 6 classi — 2026-07-22
+`.claude/skills/email-parsing/SKILL.md`: regole delle 6 classi (preventivo_macchina/ricambio,
+permuta, richiesta_documentale, amministrativa, spam), priorità in caso di segnali multipli,
+bias anti-falso-negativo (preferire escalation umana a scartare), note estrazione per T2.3,
+edge case osservati — grounded sul catalogo reale del seed (T0.3). Creazione autorizzata
+esplicitamente dall'utente (deviazione dal protocollo standard, che avrebbe richiesto di
+fermarsi e chiedere il contenuto).
+
+`packages/shared/src/classifier/`: `types.ts` (Zod `EmailClassSchema`/`ClassificationResultSchema`,
+`QUOTE_CLASSES`), `classify.ts` (`classifyEmail()`: system prompt dalle regole della skill,
+chiama `complete()` di T2.1, valida SEMPRE l'output con Zod — JSON malformato o classe fuori
+enum non accettati silenziosamente, regola d'oro 7), `test-emails.ts` (corpus **sintetico** 15
+email etichettate, autorizzato dall'utente al posto di quello reale rimandato da T0.3),
+`verify-accuracy-live.ts` (script dal vivo, non nel `test:run` di default).
+
+`apps/worker/src/mail-poller.ts`: classifica subito dopo `fetchMessage`, **prima** dell'insert —
+solo `preventivo_macchina`/`preventivo_ricambio`/`permuta` vengono persistiti in
+`email_ricevute` (colonna `classificazione` valorizzata); le altre 3 classi scartate **senza
+alcuna riga in DB** (decisione esplicita dell'utente, chiesta con `AskUserQuestion` in apertura
+task — lo schema aveva già una colonna `classificazione` nullable su ogni riga, ma si è scelto
+di non inserire affatto le righe non-preventivo, non di inserirle comunque con classe valorizzata).
+
+**Criterio piano:** "≥11/12 email classificate correttamente" → ✅ **verificato dal vivo**:
+15/15 (100%) contro Groq reale (non mock), via `pnpm --filter shared classifier:verify-accuracy`.
+Test Vitest: 14 nuovi (classify, types, test-emails, 2 nuovi casi in `mail-poller.test.ts` per
+scarto/insert). Totale monorepo 75/75. TDD stretto su `classify.ts` e sull'integrazione poller
+(test scritti e visti fallire prima del codice).
+
+**Chiave Gemini/Groq:** Gemini primario resta a quota zero free tier (problema account Google
+lato T2.1, non risolvibile da codice); il layer gira oggi solo su Groq, verificato dal vivo su
+tutte le 15 email del corpus.
+
+**Debiti aperti:**
+- Email non-preventivo (spam, ecc.) non hanno alcuna traccia di dedup in DB — se restano
+  "unseen" via IMAP vengono **riclassificate ad ogni ciclo di poll**, una chiamata LLM reale
+  ogni volta. Serve marcare i messaggi come processati (`addLabel`/flag seen, debito latente
+  da T1.1/T1.4) per chiudere il problema di costo/rate-limit.
+- Prompt classificatore validato solo su corpus sintetico, non su email reali di clienti — da
+  ripetere quando l'utente prepara il corpus vero.
+- Gemini primario a quota zero (debito ereditato da T2.1).
+
+---
 
 ### ✅ T2.1 — Layer LLM — 2026-07-22
 `packages/shared/src/llm/`: `types.ts` (Zod: `LlmProviderConfig`, `LlmConfig` primary+fallback,
