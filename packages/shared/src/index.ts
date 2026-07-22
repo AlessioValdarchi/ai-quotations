@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export * from "./retry.js";
+
 // Placeholder: minimal Zod schema to validate project structure
 export const HealthCheckSchema = z.object({
   status: z.enum(["ok", "error"]),

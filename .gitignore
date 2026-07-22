@@ -30,6 +30,9 @@ pids/
 # Allegati email scaricati (dati reali, mai committare)
 /data/attachments/
 
+# Cache risposte LLM (solo sviluppo)
+.cache/
+
 # IDE
 .vscode/
 .idea/

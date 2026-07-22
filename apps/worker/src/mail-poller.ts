@@ -1,27 +1,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { withRetry } from "@ai-quotations/shared";
 import { ImapMailProvider, type MailProviderConfig } from "@ai-quotations/shared/mail";
 import { decryptCredentials } from "./decrypt-credentials.js";
 import type { CaselleRow, PollerDb } from "./mail-poller-db.js";
-
-async function withRetry<T>(
-  fn: () => Promise<T>,
-  attempts = 3,
-  delayMs = 500,
-): Promise<T> {
-  let lastError: unknown;
-  for (let i = 0; i < attempts; i++) {
-    try {
-      return await fn();
-    } catch (err) {
-      lastError = err;
-      if (i < attempts - 1) {
-        await new Promise((resolve) => setTimeout(resolve, delayMs * (i + 1)));
-      }
-    }
-  }
-  throw lastError;
-}
 
 function buildProviderConfig(casella: CaselleRow): MailProviderConfig {
   if (!casella.host || !casella.port) {
