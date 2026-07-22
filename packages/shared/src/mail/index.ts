@@ -1,0 +1,17 @@
+export {
+  MailAddressSchema,
+  type MailAddress,
+  MailAttachmentMetaSchema,
+  type MailAttachmentMeta,
+  MailMessageSummarySchema,
+  type MailMessageSummary,
+  MailMessageSchema,
+  type MailMessage,
+  MailAttachmentSchema,
+  type MailAttachment,
+  DraftInputSchema,
+  type DraftInput,
+  MailProviderConfigSchema,
+  type MailProviderConfig,
+  type MailProvider,
+} from "./types.js";
