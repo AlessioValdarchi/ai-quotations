@@ -24,6 +24,17 @@ e approvata a grandi linee con l'utente (vedi sezione "T2.1 — piano pronto" so
 T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come da piano
 ("con T1.1 (IMAP) copri Gmail e quasi tutti i provider per la demo").
 
+**Decisione architetturale importante (2026-07-22, da applicare in T2.2):** oggi
+`mail-poller.ts` scarica e persiste **tutte** le email non lette nella finestra (filtrate solo
+per whitelist mittenti, nessuna classificazione contenuto). L'utente ha chiesto esplicitamente
+che il design finale scarichi/persista **solo i preventivi** (preventivo_macchina/ricambio,
+probabilmente permuta) — non "scarica tutto poi classifica dopo". Quando si implementa T2.2,
+la classificazione va agganciata nel flusso di `pollCasella` **prima** dell'insert in
+`email_ricevute`/prima di `fetchAttachments`: le classi che non contano (spam, ecc.) vanno
+saltate, non salvate per intero. Vedi memoria di progetto per dettagli.
+**Nel frattempo: NON rilanciare test di scaricamento live contro la mailbox reale finché questa
+classificazione non esiste** (già successo in T1.4, causava spam inutile nel DB).
+
 ---
 
 ## T2.1 — piano pronto (NON ancora implementato, da fare a inizio prossima sessione)
