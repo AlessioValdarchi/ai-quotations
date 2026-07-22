@@ -5,6 +5,7 @@ import {
   allegatiEmail,
   type Db,
 } from "@ai-quotations/shared/db";
+import type { EmailClass } from "@ai-quotations/shared/classifier";
 
 export type CaselleRow = typeof caselleEmail.$inferSelect;
 
@@ -15,6 +16,7 @@ export type NewEmailRicevuta = {
   oggetto?: string;
   corpo?: string;
   dataRicezione: Date;
+  classificazione: EmailClass;
 };
 
 export type NewAllegato = {
