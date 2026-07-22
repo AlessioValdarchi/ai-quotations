@@ -5,21 +5,23 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task completato:** T1.4 — Worker di polling multi-casella
-**Prossimo task previsto:** T2.1 — Layer LLM (diff 2 → Sonnet). Architettura già discussa
-e approvata a grandi linee con l'utente (vedi sezione "T2.1 — piano pronto" sotto) ma
-**implementazione NON ancora iniziata** — sessione finita per contesto esaurito prima di partire.
+**Ultimo task completato:** T2.1 — Layer LLM
+**Prossimo task previsto:** T2.2 — Classificatore 6 classi (diff 3 → Sonnet).
 
-**Bloccanti da risolvere PRIMA di T2.2 (non bloccano T2.1):**
-1. Serve una **API key Gemini gratuita** (AI Studio, aistudio.google.com/apikey) per far girare
-   davvero il layer LLM — l'utente deve fornirla quando pronto (mai hardcoded, va in `.env`
-   come `GMAIL_TEST_EMAIL`/`GMAIL_TEST_APP_PASSWORD` in T1.1).
-2. Le **12+ email di test etichettate** (rimandate da T0.3: "le preparo io quando arriviamo lì")
-   — servono per il criterio di T2.2 ("≥11/12 email classificate correttamente"). Non ancora
-   fornite dall'utente.
-3. La **skill di progetto `email-parsing`** (regole di classificazione/estrazione email)
-   richiesta esplicitamente dal piano per T2.2/T2.3 non esiste ancora in `.claude/skills/` —
-   da chiedere/creare prima di iniziare T2.2 (protocollo CLAUDE.md: FERMARSI e chiederla).
+**Bloccanti T2.2 risolti in apertura task:**
+1. **API key Gemini**: fornita dall'utente, ma il progetto Google associato ha **quota free
+   tier a 0** per qualunque modello Gemini corrente (`gemini-2.0-flash`, `-lite`; `2.5-flash`
+   404 "no longer available to new users"; `1.5-flash` dismesso) — confermato via curl diretto
+   sull'endpoint, non un problema di formato chiave o di codice. Root cause: account/progetto
+   nuovo, restrizione lato Google non risolvibile da qui. **Chiave Groq fornita e verificata
+   dal vivo come fallback funzionante** — il layer LLM oggi gira davvero solo su Groq finché
+   Google non sblocca la quota Gemini (nessun cambio di codice necessario quando succede).
+2. **12+ email di test etichettate**: l'utente ha esplicitamente autorizzato un **corpus
+   sintetico** al posto di quello reale rimandato da T0.3 (deviazione dal piano, autorizzata
+   in chat 2026-07-22, non dall'utente in prima persona) — vedi voce T2.2 nel Log task.
+3. **Skill `email-parsing`**: creata in `.claude/skills/email-parsing/SKILL.md` (creazione
+   autorizzata esplicitamente dall'utente, deviazione dal protocollo standard che avrebbe
+   richiesto di fermarsi e chiedere il contenuto).
 
 T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come da piano
 ("con T1.1 (IMAP) copri Gmail e quasi tutti i provider per la demo").
@@ -37,39 +39,50 @@ classificazione non esiste** (già successo in T1.4, causava spam inutile nel DB
 
 ---
 
-## T2.1 — piano pronto (NON ancora implementato, da fare a inizio prossima sessione)
+## Log task
 
-Architettura discussa e confermata con l'utente in chat (non in un file di spec separato).
-Confermato: **tutto gratis** — Gemini Flash (AI Studio free) primario, Groq (free) fallback;
-un provider a pagamento arriverebbe solo in produzione via config, non ora.
+### ✅ T2.1 — Layer LLM — 2026-07-22
+`packages/shared/src/llm/`: `types.ts` (Zod: `LlmProviderConfig`, `LlmConfig` primary+fallback,
+`LlmMessage`, `LlmCompletionResult`), `env.ts` (config da env vars), `cache.ts` (cache file JSON
+in `.cache/llm/`, chiave sha256(model+messages), attiva solo `NODE_ENV=development`),
+`log-usage.ts` (log console token in/out × costo, tabella costi vuota/free tier per ora),
+`client.ts` (`complete()`: cache check → chiama primario con retry solo su 429/5xx → su
+qualunque errore residuo passa al fallback se configurato → log + salva cache), `index.ts`
+(barrel, subpath `@ai-quotations/shared/llm`), `verify-live.ts` (script dev, stesso pattern di
+`mail/verify-live.ts`, nuovo script `llm:verify-live` con `--env-file` nativo Node 22).
+`packages/shared/src/retry.ts`: `withRetry` estratto da `mail-poller.ts` ed esteso con
+`shouldRetry` predicate opzionale (serve al layer LLM per limitare i retry a errori transitori,
+comportamento pre-esistente in `mail-poller` invariato). Dipendenza `openai@^4.104.0` aggiunta.
 
-**Percorso**: `packages/shared/src/llm/` (subpath `@ai-quotations/shared/llm`, stesso pattern
-di `/db` e `/mail` già esistenti).
+**Criterio piano:** "Stesso codice gira su Gemini, Groq e (config) Anthropic" → ✅. SDK unico,
+baseURL/apiKey/model da env, nessun codice provider-specifico. Retry selettivo verificato via
+`.status` duck-typing su `OpenAI.APIError` (controllato in `node_modules/openai/error.d.ts`,
+più robusto di importare classi errore specifiche). Test Vitest: 19 nuovi (mock `openai`, no
+rete reale) — retry su 429, fallback su errore esaurito/non-transitorio, cache hit/miss/disabled.
+Totale monorepo 61/61. TDD stretto: ogni test scritto e visto fallire prima del codice.
 
-1. **SDK unico**: SDK ufficiale `openai` npm, `baseURL` diverso per provider — Gemini (AI Studio)
-   e Groq espongono entrambi un endpoint compatibile OpenAI (`.../openai/v1`). Stesso client,
-   stesso codice, cambia solo `baseURL`+`apiKey`+`model` da env.
-2. **Config via env**: `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` (primario) +
-   `LLM_FALLBACK_PROVIDER`/`_API_KEY`/`_MODEL` (Groq quando Gemini esaurisce free tier).
-3. **Retry + fallback**: retry con backoff su errori transitori (429/5xx) sul primario; esaurito
-   il retry, passa al fallback. Riusare/estrarre l'helper `withRetry` già scritto per il
-   mail-poller (T1.4, `apps/worker/src/mail-poller.ts`) in `packages/shared/src/retry.ts`
-   condiviso, invece di duplicarlo.
-4. **Cache risposte (solo sviluppo)**: file JSON in cartella locale gitignored (`.cache/llm/`,
-   chiave = hash di model+messages+params), attiva di default se `NODE_ENV=development`.
-5. **Logging token/costi**: log strutturato su console (token in/out dalla risposta API × costo
-   per modello) — niente tabella DB dedicata (sarebbe over-scoping un task diff-2).
-6. **Test**: mock del client `openai` (stesso pattern usato per `ImapFlow`/`mailparser` in T1.1)
-   — retry su 429 simulato, fallback quando il primario si esaurisce, cache che evita una
-   seconda chiamata per richiesta identica.
+**Verificato dal vivo** (non richiesto dal criterio ma risolto in questa sessione): chiave
+Gemini fornita dall'utente → **quota free tier a 0** sul progetto Google associato (confermato
+via curl diretto, stesso esito con una seconda chiave Gemini in formato diverso — root cause
+account/progetto, non chiave/codice). Chiave Groq fornita → **fallback confermato end-to-end
+con risposta reale** (`provider=groq model=llama-3.3-70b-versatile`). Il layer gira oggi
+davvero solo su Groq; Gemini si riattiverà da solo (nessun redeploy) quando Google sblocca la
+quota.
 
-Context7 era il tool indicato dal piano per T2.1 (verificare sintassi SDK `openai` aggiornata
-prima di scrivere codice, come fatto per imapflow/mailparser in T1.1) — verificare se ancora
-connesso a inizio sessione, riconnettere se serve.
+**Decisioni prese:**
+- `baseURL` è env var esplicita (`LLM_BASE_URL`/`LLM_FALLBACK_BASE_URL`), non una registry
+  provider→URL interna — meno codice, coerente con soli 2 provider oggi.
+- Fallback scatta su QUALSIASI errore residuo del primario (anche non-transitorio tipo 401),
+  non solo su retry esaurito — un problema di chiave/auth sul primario è comunque un buon
+  motivo per provare il secondario.
+- `withRetry` esteso con opzione `shouldRetry` invece di duplicare la funzione per l'LLM —
+  firma retrocompatibile (nessuna chiamata esistente in `mail-poller.ts` passava opzioni).
+
+**Debiti aperti:** tabella costi in `log-usage.ts` vuota (tutto a 0, free tier) — da popolare
+se/quando arriva un provider a pagamento in produzione. Contenuto delle risposte Gemini non
+verificato dal vivo (solo Groq, per via della quota) — verificare quando Google sblocca.
 
 ---
-
-## Log task
 
 ### ✅ T1.4 — Worker di polling multi-casella — 2026-07-22
 `apps/worker/src/mail-poller.ts` (`pollAllCaselle`): cicla le `caselle_email` attive, per
