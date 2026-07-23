@@ -13,3 +13,4 @@ onlyBuiltDependencies:
   - sharp
   - onnxruntime-node
   - protobufjs
+  - puppeteer

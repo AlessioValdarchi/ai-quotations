@@ -14,7 +14,8 @@
     "./matching": "./src/matching/index.ts",
     "./pricing": "./src/pricing/index.ts",
     "./escalation": "./src/escalation/index.ts",
-    "./draft": "./src/draft/index.ts"
+    "./draft": "./src/draft/index.ts",
+    "./pdf": "./src/pdf/index.ts"
   },
   "scripts": {
     "test": "vitest",
@@ -31,7 +32,8 @@
     "embeddings:verify-live": "node --import tsx src/embeddings/verify-live.ts",
     "matching:verify-accuracy": "node --env-file=../../.env --import tsx src/matching/verify-accuracy-live.ts",
     "pricing:verify-regression": "node --import tsx src/pricing/verify-regression-live.ts",
-    "draft:verify-live": "node --env-file=../../.env --import tsx src/draft/verify-live.ts"
+    "draft:verify-live": "node --env-file=../../.env --import tsx src/draft/verify-live.ts",
+    "pdf:verify-live": "node --import tsx src/pdf/verify-live.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.2.0",
@@ -40,6 +42,7 @@
     "mailparser": "^3.9.14",
     "openai": "^4.104.0",
     "pg": "^8.13.0",
+    "puppeteer": "^23.9.0",
     "zod": "^3.24.0"
   },
   "devDependencies": {
