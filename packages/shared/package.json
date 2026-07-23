@@ -13,7 +13,8 @@
     "./embeddings": "./src/embeddings/index.ts",
     "./matching": "./src/matching/index.ts",
     "./pricing": "./src/pricing/index.ts",
-    "./escalation": "./src/escalation/index.ts"
+    "./escalation": "./src/escalation/index.ts",
+    "./draft": "./src/draft/index.ts"
   },
   "scripts": {
     "test": "vitest",
@@ -29,7 +30,8 @@
     "extraction:verify-accuracy": "node --env-file=../../.env --import tsx src/extraction/verify-accuracy-live.ts",
     "embeddings:verify-live": "node --import tsx src/embeddings/verify-live.ts",
     "matching:verify-accuracy": "node --env-file=../../.env --import tsx src/matching/verify-accuracy-live.ts",
-    "pricing:verify-regression": "node --import tsx src/pricing/verify-regression-live.ts"
+    "pricing:verify-regression": "node --import tsx src/pricing/verify-regression-live.ts",
+    "draft:verify-live": "node --env-file=../../.env --import tsx src/draft/verify-live.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.2.0",
