@@ -5,9 +5,10 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task completato:** T3.4 — Confidenza ed escalation (fine Fase 3, percorso critico backend completo fino a prezzo+escalation)
-**Prossimo task previsto:** T4.1 — Bozza email di risposta (diff 2 → Sonnet, runtime Gemini Flash/Groq). Nota: T2.4/T2.5
-(foto ricambio, altre lingue) restano "innestabili dopo", fuori dal percorso critico del piano.
+**Ultimo task completato:** T4.1 — Bozza email di risposta (LLM solo prosa, prezzi da codice)
+**Prossimo task previsto:** T4.2 — PDF preventivo (diff 2 → Haiku/Sonnet, serve Context7 per Puppeteer).
+Nota: T2.4/T2.5 (foto ricambio, altre lingue) restano "innestabili dopo", fuori dal percorso
+critico del piano.
 
 T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come da piano
 ("con T1.1 (IMAP) copri Gmail e quasi tutti i provider per la demo").
@@ -15,6 +16,43 @@ T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come d
 ---
 
 ## Log task
+
+### ✅ T4.1 — Bozza email di risposta — 2026-07-23
+`packages/shared/src/draft/`: `types.ts` (`DraftLineInput` con `prezzo?`/`motivoChiarimento?`
+opzionali, `DraftEmailInput`, `DraftEmail`, `DraftLlmOutputSchema` Zod),
+`render-price-table.ts` (`renderPriceTable()` pura, zero LLM: righe con `prezzo` →
+importi da `PriceBreakdown` di T3.3, righe senza → riga "da verificare" col motivo),
+`generate-draft.ts` (`generateDraftEmail()`: l'LLM riceve SOLO descrizioni/quantità/nome
+cliente/urgenza — mai `PriceBreakdown` — scrive solo introduzione/chiusura in tono
+commerciale italiano, output validato Zod, poi `corpo` = introduzione + tabella da codice
++ chiusura), `verify-live.ts` + script `draft:verify-live` (2 scenari reali su Groq con
+controllo automatico che nessuna cifra di prezzo compaia fuori dalla tabella).
+
+**Criterio piano:** "Bozze corrette per tutte le email non-escalation" + "se prodotto non
+trovato → chiede chiarimenti, non inventa" → ✅ verificato dal vivo su Groq (2/2 scenari,
+incluso un caso misto con una riga irrisolta): tono commerciale corretto, nessuna cifra
+generata dall'LLM, riga irrisolta resa come "da verificare" col motivo invece di bloccare
+l'intera bozza. Test Vitest: 8 nuovi (4 render-price-table puro, 4 generate-draft con mock
+`complete()` — incluso un test dedicato che verifica che il prompt inviato all'LLM non
+contenga mai cifre di prezzo). Totale monorepo 131/131. TDD stretto.
+
+**Decisioni prese:**
+- Difesa strutturale, non solo istruzione di prompt: l'LLM non riceve mai `PriceBreakdown`
+  in input, quindi non può materialmente riportare/inventare un importo (oltre all'istruzione
+  esplicita nel system prompt di non menzionare mai prezzi).
+- Una riga senza prezzo (prodotto in escalation) non annulla l'intera bozza — diventa una
+  riga "da verificare" nello stesso draft insieme alle righe risolte, così l'operatore parte
+  da un testo quasi completo invece che da zero.
+- Output LLM = solo prosa (oggetto/introduzione/chiusura), mai l'intero corpo email — la
+  tabella prezzi resta sempre fuori dal perimetro generativo.
+
+**Debiti aperti:** osservato dal vivo un caso in cui l'LLM aggiunge una frase generica
+("potrebbero servire informazioni aggiuntive") anche su un preventivo interamente risolto —
+innocuo (nessun dato inventato) ma da rivedere nel prompt se risulta fastidioso in demo.
+Non agganciato a nessuna pipeline (arriva con T4.3). Formattazione importi con punto
+decimale, non virgola italiana — non richiesto dal criterio, valutare per il PDF (T4.2).
+
+---
 
 ### ✅ T3.4 — Confidenza ed escalation — 2026-07-23
 `packages/shared/src/escalation/`: `types.ts` (`LineOutcome` con `match?`/`prezzo?`
