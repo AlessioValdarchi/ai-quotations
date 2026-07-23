@@ -1,5 +1,6 @@
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
+import nodemailer from "nodemailer";
 import type {
   MailProvider,
   MailProviderConfig,
@@ -130,14 +131,31 @@ export class ImapMailProvider implements MailProvider {
     });
   }
 
+  // Compone il MIME (multipart, UTF-8, oggetto RFC2047, allegati) con nodemailer usando
+  // SOLO "streamTransport" locale — nessun transport SMTP reale, nessun invio (regola
+  // d'oro 2). Serve unicamente a costruire correttamente i byte del messaggio da salvare
+  // come bozza IMAP via APPEND.
+  private async buildMimeMessage(input: DraftInput): Promise<string> {
+    const transporter = nodemailer.createTransport({ streamTransport: true, buffer: true });
+    const info = await transporter.sendMail({
+      from: this.config.auth.user,
+      to: input.to,
+      subject: input.subject,
+      text: input.text,
+      html: input.html,
+      attachments: input.attachments.map((a) => ({
+        filename: a.filename,
+        content: a.content,
+        contentType: a.contentType,
+      })),
+    });
+    return (info.message as Buffer).toString();
+  }
+
   async createDraft(input: DraftInput): Promise<{ draftId: string }> {
     return this.withConnection(async (client) => {
-      const message =
-        `From: ${this.config.auth.user}\r\n` +
-        `To: ${input.to}\r\n` +
-        `Subject: ${input.subject}\r\n` +
-        `\r\n${input.text}`;
-      const result = await client.append("Drafts", message, ["\\Draft"]);
+      const message = await this.buildMimeMessage(input);
+      const result = await client.append(this.config.cartellaDrafts, message, ["\\Draft"]);
       if (!result || !result.uid) {
         throw new Error("Creazione bozza fallita: append non ha restituito un UID");
       }

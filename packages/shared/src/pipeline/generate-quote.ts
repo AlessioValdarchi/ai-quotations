@@ -1,0 +1,128 @@
+import path from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { eq } from "drizzle-orm";
+import { emailRicevute, preventiviGenerati, type Db } from "../db/index.js";
+import { extractEmailData } from "../extraction/extract.js";
+import { matchCatalog } from "../matching/match.js";
+import type { MatchTarget, ProductMatch } from "../matching/types.js";
+import { calculatePriceForProduct } from "../pricing/quote-engine.js";
+import type { PriceBreakdown } from "../pricing/types.js";
+import { evaluateEscalation } from "../escalation/evaluate-escalation.js";
+import type { LineOutcome } from "../escalation/types.js";
+import { generateDraftEmail } from "../draft/generate-draft.js";
+import type { DraftLineInput } from "../draft/types.js";
+import { generateQuotePdf } from "../pdf/generate-pdf.js";
+import type { QuotePdfLine } from "../pdf/types.js";
+import type { LlmConfig } from "../llm/types.js";
+import type { MailProvider } from "../mail/types.js";
+import type { EmailClass } from "../classifier/types.js";
+
+export interface ProcessQuoteEmailInput {
+  emailId: number;
+  casellaId: number;
+  mittente: string;
+  oggetto?: string;
+  corpo?: string;
+  classe: EmailClass;
+  classificationConfidence: number;
+}
+
+function targetFor(classe: EmailClass): MatchTarget {
+  return classe === "preventivo_ricambio" ? "ricambio" : "macchina";
+}
+
+// Prima integrazione end-to-end (T4.3): estrazione (T2.3) -> matching (T3.2) -> prezzo
+// (T3.3) -> escalation (T3.4) -> bozza (T4.1) -> PDF (T4.2) -> Drafts reali. Genera SEMPRE
+// una bozza, anche in escalation (righe irrisolte come "da verificare") — decisione presa
+// con l'utente in apertura task: l'operatore parte da un testo quasi pronto, mai da zero.
+export async function processQuoteEmail(
+  db: Db,
+  llmConfig: LlmConfig,
+  provider: MailProvider,
+  attachmentsDir: string,
+  input: ProcessQuoteEmailInput,
+): Promise<void> {
+  const extracted = await extractEmailData(llmConfig, { subject: input.oggetto, body: input.corpo });
+  const target = targetFor(input.classe);
+
+  const righeOutcome: LineOutcome[] = [];
+  const draftRighe: DraftLineInput[] = [];
+  const pdfRighe: QuotePdfLine[] = [];
+
+  for (const linea of extracted.prodotti) {
+    const matches = await matchCatalog(db, linea, target);
+    const match: ProductMatch | undefined = matches[0];
+    const prezzo: PriceBreakdown | undefined = match
+      ? await calculatePriceForProduct(db, { prodottoId: match.prodotto.id, quantita: linea.quantita })
+      : undefined;
+
+    righeOutcome.push({ descrizioneLibera: linea.descrizioneLibera, match, prezzo });
+
+    const motivoChiarimento =
+      !match || !prezzo ? `Prodotto non identificato: ${linea.descrizioneLibera}` : undefined;
+
+    draftRighe.push({
+      descrizioneLibera: linea.descrizioneLibera,
+      quantita: linea.quantita,
+      codiceRisolto: match?.prodotto.codice,
+      prezzo,
+      motivoChiarimento,
+    });
+    pdfRighe.push({
+      descrizione: match ? `${linea.descrizioneLibera} (${match.prodotto.codice})` : linea.descrizioneLibera,
+      quantita: linea.quantita,
+      prezzo,
+    });
+  }
+
+  const escalation = evaluateEscalation({
+    classe: input.classe,
+    classificationConfidence: input.classificationConfidence,
+    righe: righeOutcome,
+  });
+
+  const draft = await generateDraftEmail(llmConfig, {
+    clienteNome: extracted.clienteNome,
+    urgente: extracted.urgente,
+    righe: draftRighe,
+  });
+
+  const [preventivo] = await db
+    .insert(preventiviGenerati)
+    .values({ emailId: input.emailId, stato: "bozza" })
+    .returning({ id: preventiviGenerati.id });
+
+  const numeroPreventivo = `${new Date().getFullYear()}-${String(preventivo.id).padStart(3, "0")}`;
+  const totale = draftRighe.reduce((sum, r) => sum + (r.prezzo?.totale ?? 0), 0);
+
+  const pdfBuffer = await generateQuotePdf({
+    numeroPreventivo,
+    data: new Date().toLocaleDateString("it-IT"),
+    clienteNome: extracted.clienteNome,
+    righe: pdfRighe,
+    validitaGiorni: 30,
+  });
+
+  const pdfDir = path.join(attachmentsDir, "preventivi", String(input.casellaId));
+  await mkdir(pdfDir, { recursive: true });
+  const pdfFilename = `${numeroPreventivo}.pdf`;
+  const pdfPath = path.join(pdfDir, pdfFilename);
+  await writeFile(pdfPath, pdfBuffer);
+
+  await db
+    .update(preventiviGenerati)
+    .set({ totale: totale.toFixed(2), pdfPath })
+    .where(eq(preventiviGenerati.id, preventivo.id));
+
+  await provider.createDraft({
+    to: input.mittente,
+    subject: draft.oggetto,
+    text: draft.corpo,
+    attachments: [{ filename: pdfFilename, content: pdfBuffer, contentType: "application/pdf" }],
+  });
+
+  await db
+    .update(emailRicevute)
+    .set({ stato: escalation.escalation ? "escalation" : "elaborato" })
+    .where(eq(emailRicevute.id, input.emailId));
+}

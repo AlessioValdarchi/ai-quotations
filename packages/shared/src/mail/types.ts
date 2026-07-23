@@ -37,10 +37,19 @@ export const MailAttachmentSchema = z.object({
 });
 export type MailAttachment = z.infer<typeof MailAttachmentSchema>;
 
+export const DraftAttachmentSchema = z.object({
+  filename: z.string(),
+  content: z.instanceof(Buffer),
+  contentType: z.string(),
+});
+export type DraftAttachment = z.infer<typeof DraftAttachmentSchema>;
+
 export const DraftInputSchema = z.object({
   to: z.string(),
   subject: z.string(),
   text: z.string(),
+  html: z.string().optional(),
+  attachments: z.array(DraftAttachmentSchema).default([]),
 });
 export type DraftInput = z.infer<typeof DraftInputSchema>;
 
@@ -53,6 +62,8 @@ export const MailProviderConfigSchema = z.object({
     pass: z.string(),
   }),
   cartella: z.string().default("INBOX"),
+  // Gmail usa "[Gmail]/Drafts", altri server IMAP variano — configurabile per casella.
+  cartellaDrafts: z.string().default("Drafts"),
   lookbackDays: z.number().int().positive().default(2),
   whitelistMittenti: z.array(z.string()).default([]),
 });

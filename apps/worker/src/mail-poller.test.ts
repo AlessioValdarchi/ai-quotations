@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import path from "node:path";
 import type { CaselleRow, PollerDb } from "./mail-poller-db.js";
 import type { LlmConfig } from "@ai-quotations/shared/llm";
+import type { Db } from "@ai-quotations/shared/db";
 
 const mockProvider = {
   listUnread: vi.fn(),
@@ -12,6 +13,7 @@ const mockProvider = {
 };
 
 const mockClassifyEmail = vi.fn();
+const mockProcessQuoteEmail = vi.fn().mockResolvedValue(undefined);
 
 vi.mock("@ai-quotations/shared/mail", () => ({
   ImapMailProvider: vi.fn(() => mockProvider),
@@ -22,13 +24,22 @@ vi.mock("@ai-quotations/shared/classifier", () => ({
   QUOTE_CLASSES: ["preventivo_macchina", "preventivo_ricambio", "permuta"],
 }));
 
+vi.mock("@ai-quotations/shared/pipeline", () => ({
+  processQuoteEmail: mockProcessQuoteEmail,
+}));
+
 vi.mock("node:fs/promises", () => ({
   mkdir: vi.fn().mockResolvedValue(undefined),
   writeFile: vi.fn().mockResolvedValue(undefined),
 }));
 
 const { pollAllCaselle } = await import("./mail-poller.js");
+const { ImapMailProvider } = await import("@ai-quotations/shared/mail");
 const fsPromises = await import("node:fs/promises");
+
+// processQuoteEmail è mockato (testato a parte in generate-quote.test.ts) — qui serve solo
+// un riferimento Db qualunque da passare attraverso pollAllCaselle/pollCasella.
+const fakeDb = {} as Db;
 
 const llmConfig = {
   primary: {
@@ -50,6 +61,7 @@ function makeCasella(overrides: Partial<CaselleRow> = {}): CaselleRow {
     secure: true,
     credenzialiCifrate: "app-password",
     cartella: "INBOX",
+    cartellaDrafts: "[Gmail]/Bozze",
     lookbackDays: 2,
     whitelistMittenti: [],
     attiva: true,
@@ -81,7 +93,7 @@ describe("pollAllCaselle", () => {
       getActiveCaselle: vi.fn().mockResolvedValue([casellaA, casellaB]),
     });
 
-    await pollAllCaselle(db, "/data/attachments", llmConfig);
+    await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig);
 
     expect(mockProvider.listUnread).toHaveBeenCalledTimes(2);
   });
@@ -107,7 +119,7 @@ describe("pollAllCaselle", () => {
       insertEmailIfNew,
     });
 
-    await pollAllCaselle(db, "/data/attachments", llmConfig);
+    await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig);
 
     expect(insertEmailIfNew).toHaveBeenCalledTimes(1);
     expect(mockProvider.fetchAttachments).not.toHaveBeenCalled();
@@ -138,7 +150,7 @@ describe("pollAllCaselle", () => {
       insertAllegato,
     });
 
-    await pollAllCaselle(db, "/data/attachments", llmConfig);
+    await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig);
 
     const expectedDir = path.join("/data/attachments", "1", "42");
     const expectedFilePath = path.join(expectedDir, "foto.jpg");
@@ -162,7 +174,7 @@ describe("pollAllCaselle", () => {
     });
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    await pollAllCaselle(db, "/data/attachments", llmConfig);
+    await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig);
 
     expect(consoleErrorSpy).toHaveBeenCalled();
     expect(mockProvider.listUnread).toHaveBeenCalledTimes(1); // solo la casella OK
@@ -179,7 +191,7 @@ describe("pollAllCaselle", () => {
       getActiveCaselle: vi.fn().mockResolvedValue([casella]),
     });
 
-    await pollAllCaselle(db, "/data/attachments", llmConfig);
+    await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig);
 
     expect(mockProvider.listUnread).toHaveBeenCalledTimes(2);
   });
@@ -206,7 +218,7 @@ describe("pollAllCaselle", () => {
       insertEmailIfNew,
     });
 
-    await pollAllCaselle(db, "/data/attachments", llmConfig);
+    await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig);
 
     expect(mockClassifyEmail).toHaveBeenCalledWith(llmConfig, {
       subject: "Offerta imperdibile",
@@ -238,7 +250,7 @@ describe("pollAllCaselle", () => {
       insertEmailIfNew,
     });
 
-    await pollAllCaselle(db, "/data/attachments", llmConfig);
+    await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig);
 
     expect(insertEmailIfNew).toHaveBeenCalledWith(
       expect.objectContaining({ classificazione: "preventivo_macchina" }),
@@ -263,7 +275,7 @@ describe("pollAllCaselle", () => {
     mockClassifyEmail.mockResolvedValue({ class: "spam", confidence: 0.99 });
     const db = makeFakeDb({ getActiveCaselle: vi.fn().mockResolvedValue([casella]) });
 
-    await pollAllCaselle(db, "/data/attachments", llmConfig);
+    await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig);
 
     expect(mockProvider.addLabel).toHaveBeenCalledWith("1", "\\Seen");
   });
@@ -289,7 +301,7 @@ describe("pollAllCaselle", () => {
       insertEmailIfNew: vi.fn().mockResolvedValue({ id: 1 }),
     });
 
-    await pollAllCaselle(db, "/data/attachments", llmConfig);
+    await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig);
 
     expect(mockProvider.addLabel).toHaveBeenCalledWith("1", "\\Seen");
   });
@@ -315,8 +327,77 @@ describe("pollAllCaselle", () => {
       insertEmailIfNew: vi.fn().mockResolvedValue(undefined), // già presente
     });
 
-    await pollAllCaselle(db, "/data/attachments", llmConfig);
+    await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig);
 
     expect(mockProvider.addLabel).toHaveBeenCalledWith("1", "\\Seen");
+  });
+
+  it("passa cartellaDrafts della casella (es. Gmail localizzato) al MailProvider", async () => {
+    const casella = makeCasella({ cartellaDrafts: "[Gmail]/Bozze" });
+    mockProvider.listUnread.mockResolvedValue([]);
+    const db = makeFakeDb({ getActiveCaselle: vi.fn().mockResolvedValue([casella]) });
+
+    await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig);
+
+    expect(ImapMailProvider).toHaveBeenCalledWith(
+      expect.objectContaining({ cartellaDrafts: "[Gmail]/Bozze" }),
+    );
+  });
+
+  it("chiama processQuoteEmail (T4.3) dopo l'inserimento di un'email preventivo nuova", async () => {
+    const casella = makeCasella();
+    mockProvider.listUnread.mockResolvedValue([
+      { id: "1", messageId: "<msg-1>", from: { address: "a@b.it" }, date: new Date() },
+    ]);
+    mockProvider.fetchMessage.mockResolvedValue({
+      id: "1",
+      messageId: "<msg-1>",
+      from: { address: "a@b.it" },
+      to: [],
+      subject: "Preventivo trattore",
+      date: new Date(),
+      text: "Vorrei un preventivo",
+      attachments: [],
+    });
+    mockClassifyEmail.mockResolvedValue({ class: "preventivo_macchina", confidence: 0.95 });
+    const db = makeFakeDb({
+      getActiveCaselle: vi.fn().mockResolvedValue([casella]),
+      insertEmailIfNew: vi.fn().mockResolvedValue({ id: 42 }),
+    });
+
+    await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig);
+
+    expect(mockProcessQuoteEmail).toHaveBeenCalledWith(fakeDb, llmConfig, mockProvider, "/data/attachments", {
+      emailId: 42,
+      casellaId: casella.id,
+      mittente: "a@b.it",
+      oggetto: "Preventivo trattore",
+      corpo: "Vorrei un preventivo",
+      classe: "preventivo_macchina",
+      classificationConfidence: 0.95,
+    });
+  });
+
+  it("NON chiama processQuoteEmail per un'email scartata (non-preventivo) o duplicata", async () => {
+    const casella = makeCasella();
+    mockProvider.listUnread.mockResolvedValue([
+      { id: "1", messageId: "<msg-spam>", from: { address: "spam@example.com" }, date: new Date() },
+    ]);
+    mockProvider.fetchMessage.mockResolvedValue({
+      id: "1",
+      messageId: "<msg-spam>",
+      from: { address: "spam@example.com" },
+      to: [],
+      subject: "Offerta imperdibile",
+      date: new Date(),
+      text: "Compra ora",
+      attachments: [],
+    });
+    mockClassifyEmail.mockResolvedValue({ class: "spam", confidence: 0.99 });
+    const db = makeFakeDb({ getActiveCaselle: vi.fn().mockResolvedValue([casella]) });
+
+    await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig);
+
+    expect(mockProcessQuoteEmail).not.toHaveBeenCalled();
   });
 });

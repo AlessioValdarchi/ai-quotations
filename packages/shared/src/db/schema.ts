@@ -75,6 +75,8 @@ export const caselleEmail = pgTable("caselle_email", {
   secure: boolean().notNull().default(true),
   credenzialiCifrate: text("credenziali_cifrate").notNull(),
   cartella: varchar({ length: 256 }).notNull().default("INBOX"),
+  // Gmail usa "[Gmail]/Drafts", altri server IMAP variano (T4.3) — configurabile per casella.
+  cartellaDrafts: varchar("cartella_drafts", { length: 256 }).notNull().default("Drafts"),
   lookbackDays: integer("lookback_days").notNull().default(2),
   whitelistMittenti: jsonb("whitelist_mittenti").$type<string[]>().notNull().default([]),
   attiva: boolean().notNull().default(true),

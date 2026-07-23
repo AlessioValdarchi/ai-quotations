@@ -22,13 +22,16 @@ vi.mock("mailparser", () => ({
 const { ImapMailProvider } = await import("./imap-adapter.js");
 const { simpleParser } = await import("mailparser");
 
-function makeProvider(overrides: Partial<{ lookbackDays: number; whitelistMittenti: string[] }> = {}) {
+function makeProvider(
+  overrides: Partial<{ lookbackDays: number; whitelistMittenti: string[]; cartellaDrafts: string }> = {},
+) {
   return new ImapMailProvider({
     host: "imap.test",
     port: 993,
     secure: true,
     auth: { user: "u@example.com", pass: "p" },
     cartella: "INBOX",
+    cartellaDrafts: overrides.cartellaDrafts ?? "Drafts",
     lookbackDays: overrides.lookbackDays ?? 2,
     whitelistMittenti: overrides.whitelistMittenti ?? [],
   });
@@ -242,6 +245,7 @@ describe("ImapMailProvider.createDraft", () => {
       to: "cliente@example.com",
       subject: "RE: Preventivo",
       text: "In allegato il preventivo.",
+      attachments: [],
     });
 
     expect(result).toEqual({ draftId: "42" });
@@ -260,8 +264,44 @@ describe("ImapMailProvider.createDraft", () => {
     const provider = makeProvider();
 
     await expect(
-      provider.createDraft({ to: "a@b.it", subject: "S", text: "T" }),
+      provider.createDraft({ to: "a@b.it", subject: "S", text: "T", attachments: [] }),
     ).rejects.toThrow();
+  });
+
+  it("appends to the configured cartellaDrafts (es. Gmail [Gmail]/Drafts)", async () => {
+    mockClient.append.mockResolvedValue({ destination: "[Gmail]/Drafts", uid: 1 });
+    const provider = makeProvider({ cartellaDrafts: "[Gmail]/Drafts" });
+
+    await provider.createDraft({ to: "a@b.it", subject: "S", text: "T", attachments: [] });
+
+    const [mailbox] = mockClient.append.mock.calls[0];
+    expect(mailbox).toBe("[Gmail]/Drafts");
+  });
+
+  it("include un allegato come parte MIME separata con il content-type corretto", async () => {
+    mockClient.append.mockResolvedValue({ destination: "Drafts", uid: 2 });
+    const provider = makeProvider();
+
+    await provider.createDraft({
+      to: "a@b.it",
+      subject: "Preventivo",
+      text: "In allegato il preventivo.",
+      attachments: [{ filename: "preventivo.pdf", content: Buffer.from("%PDF-1.4"), contentType: "application/pdf" }],
+    });
+
+    const [, content] = mockClient.append.mock.calls[0];
+    expect(content).toContain("preventivo.pdf");
+    expect(content).toContain("application/pdf");
+  });
+
+  it("codifica correttamente un oggetto con caratteri accentati (niente corruzione UTF-8)", async () => {
+    mockClient.append.mockResolvedValue({ destination: "Drafts", uid: 3 });
+    const provider = makeProvider();
+
+    await provider.createDraft({ to: "a@b.it", subject: "Città è pronta", text: "T", attachments: [] });
+
+    const [, content] = mockClient.append.mock.calls[0];
+    expect(content).toMatch(/Subject: =\?UTF-8\?/);
   });
 });
 

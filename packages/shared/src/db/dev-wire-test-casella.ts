@@ -29,6 +29,7 @@ const [updated] = await db
     port: 993,
     secure: true,
     credenzialiCifrate: appPassword,
+    cartellaDrafts: "[Gmail]/Bozze",
   })
   .where(eq(caselleEmail.nome, "Preventivi Macchine"))
   .returning({ id: caselleEmail.id, nome: caselleEmail.nome });

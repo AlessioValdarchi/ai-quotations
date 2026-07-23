@@ -3,7 +3,9 @@ import path from "node:path";
 import { withRetry } from "@ai-quotations/shared";
 import { ImapMailProvider, type MailProviderConfig } from "@ai-quotations/shared/mail";
 import { classifyEmail, QUOTE_CLASSES } from "@ai-quotations/shared/classifier";
+import { processQuoteEmail } from "@ai-quotations/shared/pipeline";
 import type { LlmConfig } from "@ai-quotations/shared/llm";
+import type { Db } from "@ai-quotations/shared/db";
 import { decryptCredentials } from "./decrypt-credentials.js";
 import type { CaselleRow, PollerDb } from "./mail-poller-db.js";
 
@@ -22,6 +24,7 @@ function buildProviderConfig(casella: CaselleRow): MailProviderConfig {
       pass: decryptCredentials(casella.credenzialiCifrate),
     },
     cartella: casella.cartella,
+    cartellaDrafts: casella.cartellaDrafts,
     lookbackDays: casella.lookbackDays,
     whitelistMittenti: casella.whitelistMittenti,
   };
@@ -29,6 +32,7 @@ function buildProviderConfig(casella: CaselleRow): MailProviderConfig {
 
 async function pollCasella(
   pollerDb: PollerDb,
+  db: Db,
   casella: CaselleRow,
   attachmentsDir: string,
   llmConfig: LlmConfig,
@@ -86,12 +90,25 @@ async function pollCasella(
       });
     }
 
+    // Genera bozza+PDF e li scrive nei Drafts reali (T4.3) — sempre, anche in escalation
+    // (righe irrisolte come "da verificare"), mai un invio (regola d'oro 2, solo APPEND).
+    await processQuoteEmail(db, llmConfig, provider, attachmentsDir, {
+      emailId: inserted.id,
+      casellaId: casella.id,
+      mittente: full.from.address,
+      oggetto: full.subject,
+      corpo: full.text ?? full.html,
+      classe: classification.class,
+      classificationConfidence: classification.confidence,
+    });
+
     await withRetry(() => provider.addLabel(summary.id, "\\Seen"));
   }
 }
 
 export async function pollAllCaselle(
   pollerDb: PollerDb,
+  db: Db,
   attachmentsDir: string,
   llmConfig: LlmConfig,
 ): Promise<void> {
@@ -99,7 +116,7 @@ export async function pollAllCaselle(
 
   for (const casella of caselle) {
     try {
-      await pollCasella(pollerDb, casella, attachmentsDir, llmConfig);
+      await pollCasella(pollerDb, db, casella, attachmentsDir, llmConfig);
     } catch (err) {
       console.error(`Casella "${casella.nome}" (id ${casella.id}) fallita, salto:`, err);
     }

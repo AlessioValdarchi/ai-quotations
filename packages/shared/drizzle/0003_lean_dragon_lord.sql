@@ -1,0 +1,1 @@
+ALTER TABLE "caselle_email" ADD COLUMN "cartella_drafts" varchar(256) DEFAULT 'Drafts' NOT NULL;

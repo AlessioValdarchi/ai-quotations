@@ -20,7 +20,7 @@ const pollerDb = createPollerDb(db);
 
 async function pollLoop() {
   try {
-    await pollAllCaselle(pollerDb, attachmentsDir, llmConfig);
+    await pollAllCaselle(pollerDb, db, attachmentsDir, llmConfig);
   } catch (err) {
     console.error("Errore nel ciclo di polling:", err);
   }

@@ -22,6 +22,13 @@
       "when": 1784754221562,
       "tag": "0002_steady_scrambler",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1784816201477,
+      "tag": "0003_lean_dragon_lord",
+      "breakpoints": true
     }
   ]
 }
