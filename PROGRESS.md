@@ -5,11 +5,11 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task completato:** T3.1 — Pipeline embeddings (indicizzazione catalogo in pgvector)
-**Prossimo task previsto:** T3.2 — Matching ibrido (diff 5 → Opus design + Sonnet
-implementazione). Skill `pricing-rules` NON serve a T3.2 (è concern di T3.3), rimandata lì.
-Nota: T2.4/T2.5 (foto ricambio, altre lingue) restano "innestabili dopo", fuori dal percorso
-critico del piano.
+**Ultimo task completato:** T3.2 — Matching ibrido (codice esatto, full-text+semantico, compatibilità)
+**Prossimo task previsto:** T3.3 — Motore pricing deterministico, zero LLM (diff 3 → Sonnet).
+Serve skill `pricing-rules` (minimale — contenuto già dato dall'utente: sconto extra cliente
+abituale, resto da rifinire dopo la demo) + Postgres MCP. Nota: T2.4/T2.5 (foto ricambio,
+altre lingue) restano "innestabili dopo", fuori dal percorso critico del piano.
 
 T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come da piano
 ("con T1.1 (IMAP) copri Gmail e quasi tutti i provider per la demo").
@@ -17,6 +17,55 @@ T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come d
 ---
 
 ## Log task
+
+### ✅ T3.2 — Matching ibrido (estrazione → prodotto di catalogo) — 2026-07-23
+Modello: Opus per il design (piano scritto in plan mode), **Sonnet per l'implementazione**
+(cambio modello dopo approvazione, come richiesto dal piano per il diff 5).
+
+`packages/shared/src/matching/`: `types.ts` (`ProductMatch`, `MatchSignals`, `MatchTarget`),
+`text-score.ts` (funzione pura: overlap di token normalizzato, recall query→candidato, non
+Jaccard simmetrico), `match.ts` (`matchCatalog()`: (1) codice esatto via regex `[A-Z]{2}-\d{2,3}`
++ lookup DB — se trovato sovrascrive tutto il resto; (2) altrimenti score combinato
+`0.5*textScore + 0.5*semanticScore` (semantico riusa `embedQuery`/`cosineDistance` di T3.1);
+(3) per i ricambi risolve prima la MACCHINA di destinazione con lo stesso algoritmo, poi
+filtra i candidati ricambio per compatibilità reale — join sulla tabella `compatibilita` —
+se la macchina è risolta con confidenza ≥ soglia (0.15), altrimenti fallback su tutti i
+ricambi con lo score finale scalato dalla bassa confidenza macchina (nessuna soglia ad-hoc
+per "bocciare" il fallback: la bassa confidenza *è* già il segnale di escalation per T3.4).
+`verify-accuracy-live.ts` + script `matching:verify-accuracy`: per ogni email quote del
+corpus, estrae (LLM reale) poi matcha (DB reale), confronta col codice atteso.
+
+`classifier/test-emails.ts`: aggiunto `expectedMatch` (codice prodotto atteso) alle 9 email
+preventivo/permuta — per i ricambi/permute è il prodotto NUOVO richiesto, non l'eventuale
+usato. Due casi duri individuati in fase di design (letti dal catalogo reale via Postgres
+MCP prima di scrivere il piano): #05 email cita sia "catena" che "barra 40cm" nello stesso
+messaggio (rischio ambiguità tra CT-002/BG-002); #07 cliente cita un codice ricambio
+(`FA-014`) che non esiste nel catalogo → deve fallire il match-esatto e ripiegare sulla
+compatibilità con la macchina (New Holland T5.100 → FA-005).
+
+**Criterio piano:** "≥5/7 estrazioni con prodotto giusto al primo posto" → ✅ **verificato dal
+vivo**: **9/9 (100%)**, inclusi entrambi i casi duri (FA-005 risolto correttamente via
+fallback compatibilità nonostante il codice fittizio; CT-002 preferito a BG-002 nonostante
+l'ambiguità testuale). Test Vitest: 9 nuovi (text-score, match — mock `embedQuery` e chain
+drizzle, nessuna rete/DB reale). Totale monorepo 103/103. TDD stretto (test scritti e visti
+fallire prima del codice, incluso per la logica di scoring combinato più complessa del
+progetto finora).
+
+**Decisioni prese:**
+- Nessun rerank LLM (deciso esplicitamente con l'utente) — matching puramente
+  algoritmico/deterministico, gratis, riproducibile.
+- Pesi score (0.5 text / 0.5 semantico) e soglia macchina-risolta (0.15) hardcoded —
+  commento `ponytail:`, tuning esplicitamente rimandato a dopo la demo finale.
+- Skill `pricing-rules` NON creata in questo task (non serve al matching, è concern di
+  T3.3) — contenuto già raccolto dall'utente per quando servirà davvero.
+- `matching` non agganciato alla pipeline poller — resta modulo + script live (pattern
+  T2.3/T2.2), il consumo reale nel flusso preventivo arriva con pricing/escalation (T3.3/T3.4).
+
+**Debiti aperti:** validato solo su corpus sintetico (9/9, nessun fallimento reale osservato
+— i "casi duri" erano su dati mancanti/ambigui, non su vera ambiguità di catalogo). Pesi e
+soglia da ritarare con dati reali post-demo.
+
+---
 
 ### ✅ T3.1 — Pipeline embeddings (indicizzazione catalogo in pgvector) — 2026-07-23
 `packages/shared/src/embeddings/`: `embed.ts` (`embedPassages`/`embedQuery`, pipeline
