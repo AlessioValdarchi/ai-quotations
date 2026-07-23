@@ -15,8 +15,10 @@ async function callProvider(
 ): Promise<LlmCompletionResult> {
   const client = new OpenAI({ apiKey: config.apiKey, baseURL: config.baseURL });
 
+  // max_tokens esplicito (visto dal vivo con Groq, T4.3): senza, alcuni provider riservano
+  // il completion massimo per il preflight TPM e rifiutano anche richieste minuscole.
   const response = await withRetry(
-    () => client.chat.completions.create({ model: config.model, messages }),
+    () => client.chat.completions.create({ model: config.model, messages, max_tokens: 1024 }),
     { shouldRetry: isTransientError },
   );
 
