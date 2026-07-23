@@ -5,8 +5,8 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task completato:** T3.3 — Motore pricing deterministico (sconto cliente, tetto, IVA, regressione storico)
-**Prossimo task previsto:** T3.4 — Confidenza ed escalation (diff 3 → Sonnet). Nota: T2.4/T2.5
+**Ultimo task completato:** T3.4 — Confidenza ed escalation (fine Fase 3, percorso critico backend completo fino a prezzo+escalation)
+**Prossimo task previsto:** T4.1 — Bozza email di risposta (diff 2 → Sonnet, runtime Gemini Flash/Groq). Nota: T2.4/T2.5
 (foto ricambio, altre lingue) restano "innestabili dopo", fuori dal percorso critico del piano.
 
 T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come da piano
@@ -15,6 +15,39 @@ T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come d
 ---
 
 ## Log task
+
+### ✅ T3.4 — Confidenza ed escalation — 2026-07-23
+`packages/shared/src/escalation/`: `types.ts` (`LineOutcome` con `match?`/`prezzo?`
+opzionali, `EscalationInput` con classe+confidenza classificazione+righe,
+`EscalationResult` con `motivi: string[]`, soglie `SOGLIA_CONFIDENZA_CLASSIFICAZIONE=0.5`/
+`SOGLIA_CONFIDENZA_MATCH=0.3` hardcoded `ponytail:`), `evaluate-escalation.ts`
+(`evaluateEscalation()` pura: aggrega segnali già calcolati da classificazione T2.2,
+matching T3.2, pricing T3.3, senza richiamarli).
+
+**Criterio piano:** "sotto soglia → coda revisione con motivo; permute e sconosciuti →
+sempre escalation; email vaga da sconosciuto in escalation, zero prezzi generati" → ✅.
+Regole implementate: `permuta` → sempre escalation (regola d'oro 5); riga senza
+match/prezzo (`undefined`) → sempre escalation "Prodotto non identificato" (regola d'oro 1,
+zero prezzo generato per costruzione); confidenza classificazione o score match sotto
+soglia → escalation con motivo esplicito nel messaggio. Test Vitest: 7 nuovi, TDD stretto.
+Totale monorepo 123/123.
+
+**Decisioni prese:**
+- Modulo puro, nessun tocco a schema DB né wiring nel poller (coerente con la stessa scelta
+  di scope fatta in T3.2/T3.3) — persistenza di `motivo`/stato `escalation` arriva quando la
+  pipeline viene davvero collegata end-to-end (T4.3).
+- Niente Zod (stesso motivo di `pricing`/`matching`: nessun confine LLM diretto qui, solo
+  aggregazione di segnali già validati a monte dai rispettivi moduli).
+- Soglie scelte con bias esplicitamente aggressivo verso l'escalation, come indicato dal
+  piano stesso nei rischi principali della Fase 3 ("meglio troppa escalation che un prezzo
+  sbagliato") — non tarate su dati reali (a differenza dei parametri di T3.3, per cui
+  esisteva `storico_preventivi`).
+
+**Debiti aperti:** soglie 0.5/0.3 arbitrarie, nessun dato reale per calibrarle — da
+ritarare post-demo insieme ai pesi di matching (T3.2). Modulo non agganciato a nessuna
+pipeline reale, resta isolato fino a T4.3.
+
+---
 
 ### ✅ T3.3 — Motore pricing deterministico (zero LLM) — 2026-07-23
 `packages/shared/src/pricing/`: `types.ts` (`ProductPricingInfo`, `PriceBreakdown`,
