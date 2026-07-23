@@ -5,10 +5,11 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task completato:** T2.3 — Estrattore strutturato (+ fix mark-as-seen su mail-poller)
-**Prossimo task previsto:** T3.1 — Pipeline embeddings (diff 3 → Sonnet). Serve Postgres MCP
-(già connesso) + Context7 per sintassi pgvector/transformers.js aggiornata. Nota: T2.4/T2.5
-(foto ricambio, altre lingue) restano "innestabili dopo", fuori dal percorso critico del piano.
+**Ultimo task completato:** T3.1 — Pipeline embeddings (indicizzazione catalogo in pgvector)
+**Prossimo task previsto:** T3.2 — Matching ibrido (diff 5 → Opus design + Sonnet
+implementazione). Skill `pricing-rules` NON serve a T3.2 (è concern di T3.3), rimandata lì.
+Nota: T2.4/T2.5 (foto ricambio, altre lingue) restano "innestabili dopo", fuori dal percorso
+critico del piano.
 
 T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come da piano
 ("con T1.1 (IMAP) copri Gmail e quasi tutti i provider per la demo").
@@ -16,6 +17,49 @@ T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come d
 ---
 
 ## Log task
+
+### ✅ T3.1 — Pipeline embeddings (indicizzazione catalogo in pgvector) — 2026-07-23
+`packages/shared/src/embeddings/`: `embed.ts` (`embedPassages`/`embedQuery`, pipeline
+`feature-extraction` di `@huggingface/transformers` in singleton lazy, modello
+`intfloat/multilingual-e5-small` 384 dim CPU, prefissi convenzione e5 `passage:`/`query:`),
+`search.ts` (`searchCatalog()`: pura similarità coseno via `cosineDistance` di drizzle-orm,
+nessun filtro/rerank), `verify-live.ts` (script dal vivo, `embeddings:verify-live`).
+`packages/shared/src/db/schema.ts`: colonna `prodotti.embedding vector(384)` (nullable, per
+re-index incrementale) + indice HNSW cosine. Migrazione `0002_steady_scrambler.sql`: aggiunto
+a mano `CREATE EXTENSION IF NOT EXISTS "vector"` in testa — drizzle-kit non lo emette da solo.
+`packages/shared/src/db/embed-catalog.ts` + script `db:embed-catalog`: indicizza solo righe
+con `embedding IS NULL` (idempotente).
+
+**Criterio piano:** '"motosega leggera per potatura" → risultati sensati' → ✅ **verificato
+dal vivo**: top risultato Stihl MS 170 ("Motosega leggera uso hobbistico"), 4/5 risultati
+pertinenti. **110/110 prodotti indicizzati** nel DB reale (verificato via query diretta,
+non solo asserito). Test Vitest: 5 nuovi (embed/search mockati, nessun download in CI).
+Totale monorepo 94/94.
+
+**Decisioni prese:**
+- transformers.js locale (deciso con l'utente) — niente dipendenza da Gemini/Groq per gli
+  embeddings, gratis, deterministico, nessun rate limit.
+- `pnpm-workspace.yaml`: `onnxruntime-node`/`protobufjs` aggiunti a `onlyBuiltDependencies`
+  (pnpm 10 blocca gli script di build di default; postinstall necessario per il binding
+  nativo di onnxruntime — ispezionati entrambi prima di approvare, nessuna sorpresa).
+- Ricerca semantica qui è solo base/dimostrativa (pura cosine distance) — il matching ibrido
+  completo (codici esatti, full-text, filtro compatibilità, score combinato) resta T3.2, non
+  anticipato.
+- `verify-live.ts` costruisce `drizzle({client, schema})` invece di `createDb()` per poter
+  chiudere esplicitamente il pool a fine script.
+
+**Debiti aperti:** immagine Docker worker più grande per onnxruntime-node (commento `ponytail:`
+già presente sul multi-stage, non risolto). Re-index automatico su modifica catalogo fuori
+scope (script on-demand, non in loop worker). Container Postgres si ferma tra sessioni (host
+locale, non un problema del progetto) — verificare che sia `docker start ai-quotations-postgres`
+prima di ogni sessione che tocchi DB/embeddings.
+
+**Nota di processo:** chiusura task presentata in chat ma **PROGRESS.md non era stato
+aggiornato** prima di passare a discutere T3.2 (nessun "approvato" esplicito intermedio) —
+gap recuperato a inizio T3.2 dopo verifica esplicita richiesta dall'utente che T3.1 fosse
+davvero completo (codice + test + dati reali in DB, non solo committato).
+
+---
 
 ### ✅ T2.2 — Classificatore email 6 classi — 2026-07-22
 `.claude/skills/email-parsing/SKILL.md`: regole delle 6 classi (preventivo_macchina/ricambio,
