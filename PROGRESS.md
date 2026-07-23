@@ -5,11 +5,9 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task completato:** T3.2 — Matching ibrido (codice esatto, full-text+semantico, compatibilità)
-**Prossimo task previsto:** T3.3 — Motore pricing deterministico, zero LLM (diff 3 → Sonnet).
-Serve skill `pricing-rules` (minimale — contenuto già dato dall'utente: sconto extra cliente
-abituale, resto da rifinire dopo la demo) + Postgres MCP. Nota: T2.4/T2.5 (foto ricambio,
-altre lingue) restano "innestabili dopo", fuori dal percorso critico del piano.
+**Ultimo task completato:** T3.3 — Motore pricing deterministico (sconto cliente, tetto, IVA, regressione storico)
+**Prossimo task previsto:** T3.4 — Confidenza ed escalation (diff 3 → Sonnet). Nota: T2.4/T2.5
+(foto ricambio, altre lingue) restano "innestabili dopo", fuori dal percorso critico del piano.
 
 T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come da piano
 ("con T1.1 (IMAP) copri Gmail e quasi tutti i provider per la demo").
@@ -17,6 +15,53 @@ T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come d
 ---
 
 ## Log task
+
+### ✅ T3.3 — Motore pricing deterministico (zero LLM) — 2026-07-23
+`packages/shared/src/pricing/`: `types.ts` (`ProductPricingInfo`, `PriceBreakdown`,
+costanti `TETTO_SCONTO_MASSIMO_PERCENTUALE=10`, `ALIQUOTA_IVA_PERCENTUALE=22`),
+`calculate-price.ts` (`calculateLinePrice()` pura: macchine mai scontate, ricambi/accessori
+scontati con `clienti.scontoPercentuale` troncato al tetto, IVA sull'imponibile netto,
+arrotondamento a 2 decimali), `quote-engine.ts` (`calculatePriceForProduct(db, {prodottoId,
+quantita, clienteId?})`: rifetcha SEMPRE prodotto+cliente dal DB al momento del calcolo,
+mai dati passati da uno step precedente della pipeline — regola d'oro 1 — prodotto
+assente/non attivo → `undefined`, segnale per l'escalation di T3.4 non gestita qui),
+`verify-regression-live.ts` + script `pricing:verify-regression` (confronto dal vivo
+storico vs nuovo su Postgres reale, nessuna asserzione pass/fail).
+
+`.claude/skills/pricing-rules/SKILL.md`: regole hard documentate (creata in questo task,
+autorizzato dall'utente a non richiedere di nuovo il contenuto minimale già dato).
+
+**Decisione chiave presa con l'utente prima di implementare (bloccava il disegno):**
+ispezionate dal vivo le 20 righe reali di `storico_preventivi` (Postgres MCP) prima di
+scrivere codice — i valori sono importi scritti a mano in `seed-data.ts` (T0.3), non
+calcolati da una formula: le 8 righe macchina hanno sempre prezzo pieno (0/8 eccezioni,
+regola hard dedotta dai dati), le 11 righe ricambio hanno sconti reali che NON coincidono
+con `clienti.scontoPercentuale` registrato sulla stessa riga (stesso cliente, stesso
+sconto%, importi diversi). Il criterio piano "ricalcolo storico = importi identici" è
+stato quindi interpretato — **con l'utente, non assunto** — come determinismo/regressione
+via snapshot (baseline congelata sull'output del nuovo motore), non come match letterale
+dei vecchi importi. Tetto sconto 10% e aliquota IVA 22% erano valori mancanti (non in
+DB/config) — decisi con l'utente via `AskUserQuestion`, non inventati.
+
+**Criterio piano:** "Ricalcolo storico = importi identici (regressione)" → ✅ soddisfatto
+nell'interpretazione concordata: `storico-regression.test.ts` congela uno snapshot per le
+20 righe storiche, `verify-regression-live.ts` conferma dal vivo su DB reale la stessa
+cosa (8/8 macchina invariate, 11/11 ricambio con divergenza attesa e documentata). Test
+Vitest: 13 nuovi (8 calculate-price, 4 quote-engine con mock drizzle, 1 regressione
+snapshot). Totale monorepo 116/116. TDD stretto (test visti fallire prima del codice).
+
+**Decisioni prese:**
+- Niente Zod su questo modulo (a differenza di classifier/extraction) — coerente col
+  pattern di `matching/types.ts`: Zod è riservato al confine con l'output LLM (regola
+  d'oro 7), qui è aritmetica deterministica interna, zero input non fidato da validare.
+- Niente fasce quantità — nessuna correlazione qty→sconto osservata nei dati reali,
+  nessun supporto nello schema attuale. Rimandato, da riaprire solo su richiesta esplicita.
+
+**Debiti aperti:** tetto 10% oggi è un no-op (nessun cliente in seed lo supera) — da
+verificare quando arriva un cliente con sconto più alto. `calculatePriceForProduct` non
+agganciato a nessuna pipeline (consumo reale arriva con T3.4/T4.x).
+
+---
 
 ### ✅ T3.2 — Matching ibrido (estrazione → prodotto di catalogo) — 2026-07-23
 Modello: Opus per il design (piano scritto in plan mode), **Sonnet per l'implementazione**
