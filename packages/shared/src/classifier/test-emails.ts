@@ -29,6 +29,10 @@ export interface LabeledEmailFixture {
   body: string;
   expectedClass: EmailClass;
   expectedExtraction?: ExpectedExtraction;
+  // Codice prodotto atteso dal matching (T3.2), solo sulle email preventivo/permuta.
+  // Per preventivo_ricambio/permuta è il ricambio o la macchina NUOVA richiesta,
+  // non l'eventuale usato dato in permuta.
+  expectedMatch?: string;
 }
 
 export const labeledTestEmails: LabeledEmailFixture[] = [
@@ -42,6 +46,7 @@ export const labeledTestEmails: LabeledEmailFixture[] = [
       prodotti: [{ marca: "Same", modello: "Dorado3 90 CVT", quantita: 1 }],
       urgente: false,
     },
+    expectedMatch: "TR-001",
   },
   {
     id: "02",
@@ -53,6 +58,7 @@ export const labeledTestEmails: LabeledEmailFixture[] = [
       prodotti: [{ marca: "Stihl", modello: "MS 291", quantita: 1 }],
       urgente: false,
     },
+    expectedMatch: "MS-003",
   },
   {
     id: "03",
@@ -64,6 +70,7 @@ export const labeledTestEmails: LabeledEmailFixture[] = [
       prodotti: [{ marca: "Honda", modello: "HRX 476C", quantita: 1 }],
       urgente: false,
     },
+    expectedMatch: "RE-006",
   },
   {
     id: "04",
@@ -75,6 +82,7 @@ export const labeledTestEmails: LabeledEmailFixture[] = [
       prodotti: [{ marca: "Husqvarna", modello: "143R-II", quantita: 1 }],
       urgente: true,
     },
+    expectedMatch: "DC-003",
   },
   {
     id: "05",
@@ -86,6 +94,7 @@ export const labeledTestEmails: LabeledEmailFixture[] = [
       prodotti: [{ marca: "Stihl", modello: "MS 250", quantita: 1 }],
       urgente: false,
     },
+    expectedMatch: "CT-002",
   },
   {
     id: "06",
@@ -97,6 +106,7 @@ export const labeledTestEmails: LabeledEmailFixture[] = [
       prodotti: [{ marca: "Husqvarna", modello: "LC 353V", quantita: 1 }],
       urgente: false,
     },
+    expectedMatch: "LM-003",
   },
   {
     id: "07",
@@ -108,6 +118,7 @@ export const labeledTestEmails: LabeledEmailFixture[] = [
       prodotti: [{ marca: "New Holland", modello: "T5.100", quantita: 1 }],
       urgente: false,
     },
+    expectedMatch: "FA-005",
   },
   {
     id: "08",
@@ -120,6 +131,7 @@ export const labeledTestEmails: LabeledEmailFixture[] = [
       urgente: false,
       usato: { marca: "Same", modello: "Explorer3 100", oreLavoro: 3000 },
     },
+    expectedMatch: "TR-004",
   },
   {
     id: "09",
@@ -132,6 +144,7 @@ export const labeledTestEmails: LabeledEmailFixture[] = [
       urgente: false,
       usato: { marca: "Stihl", modello: "FS 55" },
     },
+    expectedMatch: "DC-002",
   },
   {
     id: "10",

@@ -10,7 +10,8 @@
     "./llm": "./src/llm/index.ts",
     "./classifier": "./src/classifier/index.ts",
     "./extraction": "./src/extraction/index.ts",
-    "./embeddings": "./src/embeddings/index.ts"
+    "./embeddings": "./src/embeddings/index.ts",
+    "./matching": "./src/matching/index.ts"
   },
   "scripts": {
     "test": "vitest",
@@ -24,7 +25,8 @@
     "llm:verify-live": "node --env-file=../../.env --import tsx src/llm/verify-live.ts",
     "classifier:verify-accuracy": "node --env-file=../../.env --import tsx src/classifier/verify-accuracy-live.ts",
     "extraction:verify-accuracy": "node --env-file=../../.env --import tsx src/extraction/verify-accuracy-live.ts",
-    "embeddings:verify-live": "node --import tsx src/embeddings/verify-live.ts"
+    "embeddings:verify-live": "node --import tsx src/embeddings/verify-live.ts",
+    "matching:verify-accuracy": "node --env-file=../../.env --import tsx src/matching/verify-accuracy-live.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.2.0",
