@@ -12,7 +12,8 @@
     "./extraction": "./src/extraction/index.ts",
     "./embeddings": "./src/embeddings/index.ts",
     "./matching": "./src/matching/index.ts",
-    "./pricing": "./src/pricing/index.ts"
+    "./pricing": "./src/pricing/index.ts",
+    "./escalation": "./src/escalation/index.ts"
   },
   "scripts": {
     "test": "vitest",
