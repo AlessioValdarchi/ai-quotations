@@ -5,10 +5,10 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task completato:** T4.1 — Bozza email di risposta (LLM solo prosa, prezzi da codice)
-**Prossimo task previsto:** T4.2 — PDF preventivo (diff 2 → Haiku/Sonnet, serve Context7 per Puppeteer).
-Nota: T2.4/T2.5 (foto ricambio, altre lingue) restano "innestabili dopo", fuori dal percorso
-critico del piano.
+**Ultimo task completato:** T4.2 — PDF preventivo (HTML/CSS + Puppeteer)
+**Prossimo task previsto:** T4.3 — Scrittura bozza (testo+PDF) nei Drafts via `MailProvider.createDraft`
+(diff 3 → Sonnet). Prima vera integrazione end-to-end della pipeline. Nota: T2.4/T2.5 (foto
+ricambio, altre lingue) restano "innestabili dopo", fuori dal percorso critico del piano.
 
 T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come da piano
 ("con T1.1 (IMAP) copri Gmail e quasi tutti i provider per la demo").
@@ -16,6 +16,40 @@ T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come d
 ---
 
 ## Log task
+
+### ✅ T4.2 — PDF preventivo — 2026-07-23
+Aggiunta dipendenza `puppeteer` (`packages/shared/package.json` + `onlyBuiltDependencies` in
+`pnpm-workspace.yaml`, postinstall scarica Chromium ~200MB). `packages/shared/src/pdf/`:
+`types.ts` (`QuotePdfLine`, `QuotePdfInput`), `render-template.ts` (`renderQuotePdfHtml()`
+pura HTML/CSS, zero LLM: righe con `prezzo` → importi da `PriceBreakdown`, righe senza →
+"da verificare" invece di un numero inventato, stesso principio di T4.1), `generate-pdf.ts`
+(`generateQuotePdf()`: browser Puppeteer singleton lazy — stesso pattern del singleton
+`embed.ts` in T3.1 — `page.setContent()` + `page.pdf({format:'a4', printBackground:true})`,
+`closePdfBrowser()` per cleanup esplicito), `verify-live.ts` + script `pdf:verify-live`
+(genera un PDF reale su disco per controllo visivo, non automatizzabile al 100%).
+
+**Criterio piano:** "PDF professionale multi-riga" → ✅ verificato dal vivo: PDF reale
+generato e ispezionato visivamente (header con placeholder logo, tabella multi-riga con
+una riga prezzata e una "da verificare", totale complessivo, condizioni generali,
+validità in giorni — layout pulito, leggibile). Test Vitest: 10 nuovi (5
+render-template puro, 5 generate-pdf con `puppeteer` mockato — nessun lancio browser
+reale in CI, stesso trattamento della pipeline embeddings in T3.1). Totale monorepo
+141/141. TDD stretto.
+
+**Decisioni prese:**
+- Stesso principio di T4.1 applicato qui senza nemmeno un LLM in mezzo: riga senza
+  prezzo → "da verificare" in HTML puro, mai un importo inventato (regola d'oro 1).
+- Logo solo placeholder testuale `[Logo rivenditore]` — nessun asset reale fornito, non
+  inventato.
+- Test del singleton browser con `vi.resetModules()` per test (isolamento pulito tra i
+  5 test, diversamente dal pattern "stato condiviso accettato" usato in `embed.test.ts`
+  per T3.1 — qui servivano asserzioni precise sul numero di lanci).
+
+**Debiti aperti:** immagine Docker worker più grande per Chromium (stesso tipo di debito
+di `onnxruntime-node` in T3.1, non nuovo). Nessun asset logo reale. Non agganciato a
+nessuna pipeline (arriva con T4.3).
+
+---
 
 ### ✅ T4.1 — Bozza email di risposta — 2026-07-23
 `packages/shared/src/draft/`: `types.ts` (`DraftLineInput` con `prezzo?`/`motivoChiarimento?`
