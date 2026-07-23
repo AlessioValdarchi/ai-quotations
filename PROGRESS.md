@@ -5,10 +5,11 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task completato:** T4.2 — PDF preventivo (HTML/CSS + Puppeteer)
-**Prossimo task previsto:** T4.3 — Scrittura bozza (testo+PDF) nei Drafts via `MailProvider.createDraft`
-(diff 3 → Sonnet). Prima vera integrazione end-to-end della pipeline. Nota: T2.4/T2.5 (foto
-ricambio, altre lingue) restano "innestabili dopo", fuori dal percorso critico del piano.
+**Ultimo task completato:** T4.3 — Scrittura bozza (testo+PDF) nei Drafts reali (Fase 4 completa,
+demo minima presentabile raggiunta: email vera → bozza nei Drafts)
+**Prossimo task previsto:** T5.1 — Auth + RBAC (diff 4 → Sonnet con extended thinking, serve
+Context7 per Auth.js + Postgres MCP). Nota: T2.4/T2.5 (foto ricambio, altre lingue) restano
+"innestabili dopo", fuori dal percorso critico del piano.
 
 T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come da piano
 ("con T1.1 (IMAP) copri Gmail e quasi tutti i provider per la demo").
@@ -16,6 +17,75 @@ T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come d
 ---
 
 ## Log task
+
+### ✅ T4.3 — Scrittura bozza (testo+PDF) nei Drafts reali — 2026-07-23
+`packages/shared/src/pipeline/generate-quote.ts`: `processQuoteEmail()`, prima integrazione
+end-to-end di TUTTI i moduli di Fase 2-4 (nessuno era ancora agganciato): estrazione (T2.3)
+→ matching (T3.2, per ogni riga prodotto) → prezzo (T3.3) → escalation (T3.4) → bozza (T4.1)
+→ PDF (T4.2) → `MailProvider.createDraft()`. Genera SEMPRE una bozza, anche in escalation
+(righe irrisolte come "da verificare", decisione presa con l'utente in apertura task).
+`preventivi_generati` inserita con stato `bozza`, poi aggiornata con `totale`/`pdfPath`
+(PDF scritto su volume condiviso, stesso pattern di `allegati_email` T1.4);
+`email_ricevute.stato` → `elaborato` o `escalation` a fine pipeline.
+
+**Debiti T1.1 chiusi in questo task** (era il momento previsto, "da risolvere prima di
+usarlo con contenuto reale"): `createDraft()` riscritto con `nodemailer` — SOLO
+`streamTransport` locale, mai un transport SMTP reale (regola d'oro 2 intatta) — per MIME
+multipart/UTF-8/oggetto RFC2047/allegato PDF corretti (prima: stringa concatenata a mano,
+nessun allegato possibile). Cartella Drafts ora configurabile per casella
+(`caselle_email.cartella_drafts`, migrazione `0003`, default `"Drafts"`) invece di
+hardcoded.
+
+`apps/worker/src/mail-poller.ts`: `processQuoteEmail` agganciato subito dopo l'insert
+dell'email, per le classi preventivo_macchina/preventivo_ricambio/permuta.
+
+**Criterio piano:** "Bozza visibile nei Drafts della casella reale" → ✅ **verificato dal
+vivo end-to-end**, non solo asserito: email di test reale (motosega Stihl MS 170) →
+classificata → estratta → matchata (MS-001) → prezzata dal DB (€279.38) → bozza con tono
+commerciale corretto → PDF allegato (67KB) → bozza reale comparsa in `[Gmail]/Bozze` →
+l'utente l'ha aperta, controllata e inviata manualmente, confermando che era davvero
+visibile e utilizzabile. Contenuto della bozza ispezionato dopo l'invio (cartella Posta
+inviata): nessuna cifra inventata, prezzo identico al valore in DB. Test Vitest: 11 nuovi
+(3 imap-adapter MIME/cartella, 5 generate-quote con mock di ogni collaboratore, 3
+mail-poller wiring+regressione). Totale monorepo 152/152. TDD stretto.
+
+**Tre problemi reali trovati e risolti durante la verifica dal vivo** (nessuno anticipabile
+senza provare con dati reali):
+1. Una delle email spam nella casella di test aveva un HTML enorme (~30KB) che mandava
+   Groq in 413 (TPM) **prima** che il poll raggiungesse l'email di test nella stessa
+   casella — un'unica email malformata blocca l'intera casella per quel ciclo (debito
+   nuovo, vedi sotto). Risolto operativamente marcando le spam come lette, non un bug di
+   questo task.
+2. `llm/client.ts` (T2.1) non passava mai `max_tokens` — alcuni provider riservano il
+   completion massimo in preflight anche per prompt minuscoli. Fix retroattivo (commit
+   separato), 1024 token, nessun impatto sui test esistenti.
+3. **Bug reale in questo task**: `buildProviderConfig()` in `mail-poller.ts` non inoltrava
+   `cartellaDrafts` dalla riga DB alla config del provider — sempre `undefined`,
+   `append()` falliva silenziosamente ("nessun UID restituito"). Trovato dal vivo, TDD
+   stretto (test scritto, visto fallire, poi fix). Inoltre l'account Gmail di test è
+   localizzato in italiano: cartella reale `[Gmail]/Bozze`, non `[Gmail]/Drafts` —
+   corretto nel wiring dev (`dev-wire-test-casella.ts`).
+
+**Decisioni prese:**
+- Modulo puro orchestratore in `packages/shared` (non in `apps/worker`), stesso pattern
+  di matching/pricing/escalation/draft/pdf — worker resta un consumatore sottile.
+- Nessuna gestione lookup cliente→DB in questo task (T3.5 esplicitamente rimandato):
+  `clienteId` resta non risolto, sconto sempre 0 finché non arriva T3.5.
+
+**Debiti aperti:**
+- Corpo email senza cap di lunghezza prima di classify/extract — dimostrato concretamente
+  dal problema #1 sopra, priorità alzata rispetto a quando era solo teorico (nota T2.2).
+  Un'unica email enorme in una casella blocca l'elaborazione delle altre email della
+  STESSA casella per quel ciclo di poll (l'eccezione non è per-messaggio, propaga fuori
+  da `pollCasella`).
+- Cartella Drafts risolta per nome hardcoded per casella, non via SPECIAL-USE (`\Drafts`,
+  già visibile nella risposta IMAP) — funzionerebbe su qualunque locale automaticamente,
+  rimandato per scope (T1.1 aveva già segnalato la stessa scelta).
+- Righe di test in DB (`email_ricevute` id 18, `preventivi_generati` id 4) non rimosse —
+  il PDF su disco associato è stato ripulito insieme agli script di verifica, la riga DB
+  resta orfana di file. Da rimuovere su richiesta, non bloccante.
+
+---
 
 ### ✅ T4.2 — PDF preventivo — 2026-07-23
 Aggiunta dipendenza `puppeteer` (`packages/shared/package.json` + `onlyBuiltDependencies` in
