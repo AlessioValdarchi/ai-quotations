@@ -36,6 +36,13 @@
       "when": 1784831245900,
       "tag": "0004_famous_golden_guardian",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1784879146843,
+      "tag": "0005_icy_silverclaw",
+      "breakpoints": true
     }
   ]
 }

@@ -71,4 +71,17 @@ describe("drizzle schema migrations", () => {
     expect(sql).toContain('ALTER TABLE "utenti" ADD COLUMN "password_hash" text');
     expect(sql).toContain("ADD VALUE 'viewer'");
   });
+
+  it("adds SMTP/send + status columns to caselle_email (T5.2/T5.6)", () => {
+    expect(sql).toContain(
+      `ALTER TABLE "caselle_email" ADD COLUMN "cartella_inviati" varchar(256) DEFAULT 'Sent' NOT NULL`,
+    );
+    expect(sql).toContain('ADD COLUMN "smtp_host" varchar(256)');
+    expect(sql).toContain('ADD COLUMN "smtp_port" integer');
+    expect(sql).toContain('ADD COLUMN "smtp_secure" boolean DEFAULT true NOT NULL');
+    expect(sql).toContain('ADD COLUMN "smtp_user" varchar(256)');
+    expect(sql).toContain('ADD COLUMN "credenziali_invio_cifrate" text');
+    expect(sql).toContain('ADD COLUMN "ultimo_errore" text');
+    expect(sql).toContain('ADD COLUMN "ultimo_poll_at" timestamp with time zone');
+  });
 });

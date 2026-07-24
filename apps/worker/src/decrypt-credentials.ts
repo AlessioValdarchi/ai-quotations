@@ -1,7 +1,8 @@
-// TEMPORANEO: nessuna cifratura reale implementata ancora (regola d'oro 4 rimandata a T5.x,
-// quando esiste una dashboard admin per inserire caselle). Oggi `credenziali_cifrate` contiene
-// la password IMAP in chiaro. Sostituire con decifratura AES-256-GCM reale quando arriva quella
-// logica — questa funzione è il seam da rimpiazzare, il resto del poller non deve cambiare.
+import { decryptCredential } from "@ai-quotations/shared/crypto";
+
+// Decifratura reale AES-256-GCM (T5.2, chiude il placeholder di T1.4). `credenziali_cifrate`
+// contiene la password IMAP cifrata dall'admin nel pannello caselle; qui la si riporta in
+// chiaro solo in memoria per costruire la connessione. Chiave da CREDENTIALS_ENCRYPTION_KEY.
 export function decryptCredentials(encrypted: string): string {
-  return encrypted;
+  return decryptCredential(encrypted);
 }

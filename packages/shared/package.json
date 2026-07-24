@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./db": "./src/db/index.ts",
     "./auth": "./src/auth/index.ts",
+    "./crypto": "./src/crypto/index.ts",
     "./mail": "./src/mail/index.ts",
     "./llm": "./src/llm/index.ts",
     "./classifier": "./src/classifier/index.ts",

@@ -4,6 +4,10 @@ import type { CaselleRow, PollerDb } from "./mail-poller-db.js";
 import type { LlmConfig } from "@ai-quotations/shared/llm";
 import type { Db } from "@ai-quotations/shared/db";
 
+// Chiave di test deterministica per la cifratura credenziali (decryptCredentials è ora reale).
+process.env.CREDENTIALS_ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString("base64");
+const { encryptCredential } = await import("@ai-quotations/shared/crypto");
+
 const mockProvider = {
   listUnread: vi.fn(),
   fetchMessage: vi.fn(),
@@ -59,12 +63,20 @@ function makeCasella(overrides: Partial<CaselleRow> = {}): CaselleRow {
     host: "imap.example.com",
     port: 993,
     secure: true,
-    credenzialiCifrate: "app-password",
+    credenzialiCifrate: encryptCredential("app-password"),
     cartella: "INBOX",
     cartellaDrafts: "[Gmail]/Bozze",
+    cartellaInviati: "Sent",
+    smtpHost: null,
+    smtpPort: null,
+    smtpSecure: true,
+    smtpUser: null,
+    credenzialiInvioCifrate: null,
     lookbackDays: 2,
     whitelistMittenti: [],
     attiva: true,
+    ultimoErrore: null,
+    ultimoPollAt: null,
     createdAt: new Date(),
     ...overrides,
   } as CaselleRow;

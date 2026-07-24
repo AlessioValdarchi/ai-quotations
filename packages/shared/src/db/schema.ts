@@ -86,9 +86,23 @@ export const caselleEmail = pgTable("caselle_email", {
   cartella: varchar({ length: 256 }).notNull().default("INBOX"),
   // Gmail usa "[Gmail]/Drafts", altri server IMAP variano (T4.3) — configurabile per casella.
   cartellaDrafts: varchar("cartella_drafts", { length: 256 }).notNull().default("Drafts"),
+  // Posta inviata: APPEND del messaggio spedito (T5.6, per SMTP; Gmail/Graph lo fanno da soli).
+  cartellaInviati: varchar("cartella_inviati", { length: 256 }).notNull().default("Sent"),
+  // Parametri di INVIO (SMTP per provider='imap'; server distinto da quello IMAP di lettura).
+  // Usati da T5.6. utente in chiaro (come indirizzo/host/port), password nel campo cifrato.
+  smtpHost: varchar("smtp_host", { length: 256 }),
+  smtpPort: integer("smtp_port"),
+  smtpSecure: boolean("smtp_secure").notNull().default(true),
+  smtpUser: varchar("smtp_user", { length: 256 }),
+  // Credenziali di invio cifrate (AES-256-GCM, regola d'oro 4), separate da quelle di lettura.
+  credenzialiInvioCifrate: text("credenziali_invio_cifrate"),
   lookbackDays: integer("lookback_days").notNull().default(2),
   whitelistMittenti: jsonb("whitelist_mittenti").$type<string[]>().notNull().default([]),
   attiva: boolean().notNull().default(true),
+  // Stato operativo mostrato in pannello admin (ui-spec §3.5): ultimo_errore != null => "Errore";
+  // scritti da T5.5 (polling), le colonne nascono qui perché il pannello le espone.
+  ultimoErrore: text("ultimo_errore"),
+  ultimoPollAt: timestamp("ultimo_poll_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),

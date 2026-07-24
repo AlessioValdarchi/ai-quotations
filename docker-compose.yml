@@ -29,6 +29,7 @@ services:
       ATTACHMENTS_DIR: /data/attachments
       AUTH_SECRET: ${AUTH_SECRET}
       AUTH_TRUST_HOST: "true"
+      CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY}
     ports:
       - "3000:3000"
     volumes:
@@ -54,6 +55,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-ai_quotations}
       WORKER_PORT: 3001
       ATTACHMENTS_DIR: /data/attachments
+      CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY}
     volumes:
       - attachments_data:/data/attachments
     depends_on:
