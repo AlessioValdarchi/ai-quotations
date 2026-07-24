@@ -32,6 +32,8 @@ export interface PollerDb {
   // Ritorna l'id se l'email è stata inserita ora, undefined se già presente (dedup).
   insertEmailIfNew(row: NewEmailRicevuta): Promise<{ id: number } | undefined>;
   insertAllegato(row: NewAllegato): Promise<void>;
+  // Esito del poll per casella (T5.5): errore=null azzera lo stato "Errore", altrimenti lo scrive.
+  recordPollResult(casellaId: number, errore: string | null): Promise<void>;
 }
 
 export function createPollerDb(db: Db): PollerDb {
@@ -51,6 +53,13 @@ export function createPollerDb(db: Db): PollerDb {
 
     async insertAllegato(row) {
       await db.insert(allegatiEmail).values(row);
+    },
+
+    async recordPollResult(casellaId, errore) {
+      await db
+        .update(caselleEmail)
+        .set({ ultimoErrore: errore, ultimoPollAt: new Date() })
+        .where(eq(caselleEmail.id, casellaId));
     },
   };
 }

@@ -87,7 +87,25 @@ function makeFakeDb(overrides: Partial<PollerDb> = {}): PollerDb {
     getActiveCaselle: vi.fn().mockResolvedValue([]),
     insertEmailIfNew: vi.fn().mockResolvedValue(undefined),
     insertAllegato: vi.fn().mockResolvedValue(undefined),
+    recordPollResult: vi.fn().mockResolvedValue(undefined),
     ...overrides,
+  };
+}
+
+function makeSummary(id: string) {
+  return { id, messageId: `<msg-${id}>`, from: { address: `${id}@b.it` }, date: new Date() };
+}
+
+function makeFullMessage(id: string, text: string) {
+  return {
+    id,
+    messageId: `<msg-${id}>`,
+    from: { address: `${id}@b.it` },
+    to: [],
+    subject: `Preventivo ${id}`,
+    date: new Date(),
+    text,
+    attachments: [],
   };
 }
 
@@ -411,5 +429,111 @@ describe("pollAllCaselle", () => {
     await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig);
 
     expect(mockProcessQuoteEmail).not.toHaveBeenCalled();
+  });
+
+  // --- T5.5: robustezza ---
+
+  it("isola l'errore di un singolo messaggio: gli altri della stessa casella proseguono", async () => {
+    const casella = makeCasella();
+    mockProvider.listUnread.mockResolvedValue([makeSummary("1"), makeSummary("2")]);
+    mockProvider.fetchMessage
+      .mockResolvedValueOnce(makeFullMessage("1", "corpo 1"))
+      .mockResolvedValueOnce(makeFullMessage("2", "corpo 2"));
+    // La classificazione del PRIMO messaggio esplode; il secondo va a buon fine.
+    mockClassifyEmail
+      .mockRejectedValueOnce(new Error("LLM 413: payload troppo grande"))
+      .mockResolvedValueOnce({ class: "preventivo_macchina", confidence: 0.9 });
+    const insertEmailIfNew = vi.fn().mockResolvedValue({ id: 99 });
+    const db = makeFakeDb({
+      getActiveCaselle: vi.fn().mockResolvedValue([casella]),
+      insertEmailIfNew,
+    });
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig);
+
+    // Il secondo messaggio è stato comunque elaborato e inserito.
+    expect(insertEmailIfNew).toHaveBeenCalledTimes(1);
+    expect(insertEmailIfNew).toHaveBeenCalledWith(
+      expect.objectContaining({ messageId: "<msg-2>" }),
+    );
+    consoleErrorSpy.mockRestore();
+  });
+
+  it("marca \\Seen il messaggio malformato (poison) per non riprocessarlo ad ogni giro", async () => {
+    const casella = makeCasella();
+    mockProvider.listUnread.mockResolvedValue([makeSummary("1")]);
+    mockProvider.fetchMessage.mockResolvedValue(makeFullMessage("1", "corpo enorme"));
+    mockClassifyEmail.mockRejectedValue(new Error("LLM 413"));
+    const db = makeFakeDb({ getActiveCaselle: vi.fn().mockResolvedValue([casella]) });
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig);
+
+    expect(mockProvider.addLabel).toHaveBeenCalledWith("1", "\\Seen");
+    consoleErrorSpy.mockRestore();
+  });
+
+  it("tronca il corpo oltre maxBodyChars prima di chiamare l'LLM (cap anti-413)", async () => {
+    const casella = makeCasella();
+    const huge = "x".repeat(50000);
+    mockProvider.listUnread.mockResolvedValue([makeSummary("1")]);
+    mockProvider.fetchMessage.mockResolvedValue(makeFullMessage("1", huge));
+    mockClassifyEmail.mockResolvedValue({ class: "spam", confidence: 0.9 });
+    const db = makeFakeDb({ getActiveCaselle: vi.fn().mockResolvedValue([casella]) });
+
+    await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig, { maxBodyChars: 100 });
+
+    const passedBody = mockClassifyEmail.mock.calls[0][1].body as string;
+    expect(passedBody.length).toBeLessThan(huge.length);
+    expect(passedBody.length).toBeLessThanOrEqual(200); // 100 + breve marker
+  });
+
+  it("registra l'esito OK della casella (ultimoErrore azzerato)", async () => {
+    const casella = makeCasella({ id: 7 });
+    mockProvider.listUnread.mockResolvedValue([]);
+    const recordPollResult = vi.fn().mockResolvedValue(undefined);
+    const db = makeFakeDb({
+      getActiveCaselle: vi.fn().mockResolvedValue([casella]),
+      recordPollResult,
+    });
+
+    await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig);
+
+    expect(recordPollResult).toHaveBeenCalledWith(7, null);
+  });
+
+  it("registra l'errore della casella (ultimoErrore = messaggio) senza fermare il giro", async () => {
+    const casellaRotta = makeCasella({ id: 1, nome: "Rotta", host: undefined });
+    const casellaOk = makeCasella({ id: 2, nome: "OK" });
+    mockProvider.listUnread.mockResolvedValue([]);
+    const recordPollResult = vi.fn().mockResolvedValue(undefined);
+    const db = makeFakeDb({
+      getActiveCaselle: vi.fn().mockResolvedValue([casellaRotta, casellaOk]),
+      recordPollResult,
+    });
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig);
+
+    expect(recordPollResult).toHaveBeenCalledWith(1, expect.stringContaining("host"));
+    expect(recordPollResult).toHaveBeenCalledWith(2, null);
+    consoleErrorSpy.mockRestore();
+  });
+
+  it("va in timeout se una casella è troppo lenta e la registra come errore", async () => {
+    const casella = makeCasella({ id: 5 });
+    mockProvider.listUnread.mockReturnValue(new Promise(() => {})); // non si risolve mai
+    const recordPollResult = vi.fn().mockResolvedValue(undefined);
+    const db = makeFakeDb({
+      getActiveCaselle: vi.fn().mockResolvedValue([casella]),
+      recordPollResult,
+    });
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await pollAllCaselle(db, fakeDb, "/data/attachments", llmConfig, { casellaTimeoutMs: 20 });
+
+    expect(recordPollResult).toHaveBeenCalledWith(5, expect.stringMatching(/timeout/i));
+    consoleErrorSpy.mockRestore();
   });
 });

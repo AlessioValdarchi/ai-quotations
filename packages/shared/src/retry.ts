@@ -23,3 +23,18 @@ export async function withRetry<T>(
   }
   throw lastError;
 }
+
+/**
+ * Race a promise against a timeout. Rejects with a labelled error if `promise`
+ * does not settle within `ms`. The timer is always cleared so it never keeps the
+ * process alive. Nota: al timeout la promise sottostante NON viene annullata (es.
+ * una connessione IMAP resta aperta finché non viene GC'd) — accettabile alla scala
+ * della demo. ponytail: aggiungere un AbortSignal se il leak conta.
+ */
+export function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Timeout (${ms}ms): ${label}`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer)) as Promise<T>;
+}

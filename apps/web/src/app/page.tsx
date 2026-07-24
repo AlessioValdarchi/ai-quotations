@@ -1,7 +1,26 @@
 import Link from "next/link";
+import { revalidatePath } from "next/cache";
 import { auth, signOut } from "../auth";
 import { getDb } from "../lib/db";
 import { listVisibleCaselle, listQueue, type Colonna, type QueueItem } from "../lib/dashboard-data";
+
+// "Scansiona ora" (T5.5): trigger manuale di un giro completo. Il web NON esegue la pipeline in
+// proprio — chiama l'endpoint interno del worker, che possiede il lock anti-sovrapposizione, così
+// il giro on-demand e quello schedulato non si accavallano. Trigger autenticato (pagina protetta).
+async function scansionaOra() {
+  "use server";
+  const session = await auth();
+  if (!session?.user) return;
+  const workerUrl = process.env.WORKER_INTERNAL_URL || "http://localhost:3001";
+  try {
+    await fetch(`${workerUrl}/scan`, { method: "POST", signal: AbortSignal.timeout(120_000) });
+  } catch (err) {
+    // Worker irraggiungibile o giro più lungo del timeout: la scansione prosegue lato worker,
+    // qui aggiorniamo comunque la dashboard (le bozze appariranno appena pronte al refresh).
+    console.error("Scansiona ora: worker non raggiungibile o timeout", err);
+  }
+  revalidatePath("/");
+}
 
 const COLONNE: { key: Colonna; label: string }[] = [
   { key: "ricevute", label: "Email ricevute" },
@@ -41,7 +60,9 @@ export default async function Dashboard({
           </p>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <button className="btn" disabled title="Disponibile con T5.5">Scansiona ora</button>
+          <form action={scansionaOra}>
+            <button className="btn" type="submit" title="Lancia subito un giro di controllo su tutte le caselle attive">Scansiona ora</button>
+          </form>
           <Link className="btn" href="/cestino">Cestino</Link>
           {user.ruolo === "admin" ? (
             <Link className="btn" href="/admin">Amministrazione</Link>

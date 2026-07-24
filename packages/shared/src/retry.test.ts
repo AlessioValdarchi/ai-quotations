@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { withRetry } from "./retry.js";
+import { withRetry, withTimeout } from "./retry.js";
 
 describe("withRetry", () => {
   it("returns result on first success without retrying", async () => {
@@ -37,5 +37,17 @@ describe("withRetry", () => {
       withRetry(fn, { attempts: 3, delayMs: 1, shouldRetry: () => false }),
     ).rejects.toThrow("permanent");
     expect(fn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("withTimeout", () => {
+  it("resolves with the value when the promise settles before the timeout", async () => {
+    const result = await withTimeout(Promise.resolve("ok"), 1000, "op");
+    expect(result).toBe("ok");
+  });
+
+  it("rejects with a labelled timeout error when the promise is too slow", async () => {
+    const slow = new Promise((resolve) => setTimeout(resolve, 100));
+    await expect(withTimeout(slow, 5, "poll casella X")).rejects.toThrow(/timeout.*poll casella X/i);
   });
 });
