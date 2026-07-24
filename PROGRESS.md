@@ -5,12 +5,13 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task completato:** T5.5 — Scheduler polling (anticipato prima di T5.6, tua scelta):
-lock anti-overlap, "Scansiona ora", isolamento errore a 2 livelli, cap corpo pre-LLM,
-`ultimo_poll_at`/`ultimo_errore` → badge Attiva/Sospesa/Errore. Verificato dal vivo (browser).
-**Prossimo task previsto:** T5.6 — Invio del preventivo dalla dashboard (diff 4 → Sonnet ext.,
-"merita design prima del codice", unica azione irreversibile). Nota: T2.4/T2.5/T3.5/T1.2/T1.3
-restano "innestabili dopo".
+**Ultimo task completato:** T5.6 — Invio del preventivo (slice #1: **SMTP**). Macchina a stati
+`bozza→approvato→inviato` idempotente, `MailSender`+`SmtpMailSender` (nodemailer + APPEND inviati),
+conferma con destinatario, rate limit, audit, SEND_ENABLED/redirect. **Invio reale verificato dal
+vivo** (email in [Gmail]/Posta inviata). Spec: `docs/superpowers/specs/2026-07-24-t5.6-invio-smtp-design.md`.
+**Prossimo task previsto:** **T6.1** (versione installabile). In alternativa le slice #2/#3 dell'invio:
+**Gmail API (T1.2)** e **Microsoft Graph (T1.3)** con flusso OAuth — l'interfaccia `MailSender` è già
+pronta ad accoglierle. Nota: T5.4/T2.4/T2.5/T3.5 restano "innestabili dopo".
 
 T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come da piano
 ("con T1.1 (IMAP) copri Gmail e quasi tutti i provider per la demo").
@@ -18,6 +19,67 @@ T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come d
 ---
 
 ## Log task
+
+### ✅ T5.6 — Invio del preventivo (slice #1: SMTP) — 2026-07-25
+Sviluppato in Opus (tuo override; piano dava Sonnet ext.), TDD stretto, dopo una **sessione di
+brainstorming** (spec in `docs/superpowers/specs/2026-07-24-t5.6-invio-smtp-design.md`). **259/259
+test** (20 nuovi), `next build` verde, **invio reale verificato dal vivo**.
+
+**Decomposizione decisa con te:** volevi "tutti e tre i transport reali con OAuth completo" —
+sono 3 sottosistemi che il piano separa (T5.6 invio, T1.2 Gmail API, T1.3 Graph, ognuno con
+fondazione OAuth). Decomposto a fette: **questa = Invio SMTP** (testabile subito), Gmail/Graph
+dopo, dietro l'interfaccia `MailSender` già predisposta.
+
+**Vincolo portante (regola d'oro 2):** modulo invio **solo in `apps/web`** (`src/lib/send/`), il
+worker non può importarlo; `MailProvider` di shared NON ha `send`. nodemailer + imapflow dep dirette
+di web (serverExternalPackages già ok).
+
+**Schema (migrazione 0008):** `stato_preventivo` += `inviato`; colonne `inviato_message_id`/`inviato_at`.
+
+**Componenti:**
+- `MailSender` (interfaccia) + `SmtpMailSender`: compone il MIME una volta (streamTransport),
+  invia via SMTP reale (nodemailer), **APPEND dello stesso MIME in `cartella_inviati`** (imapflow,
+  best-effort — email già partita). Gmail/Graph fuori scope.
+- `inviaPreventivo` (orchestratore, `SendDb` come `PollerDb` per testabilità): RBAC → stato → righe
+  prezzate → rate limit → SEND_ENABLED → **sender validato pre-claim** → **claim condizionale
+  approvato→inviato** (idempotente, no doppio invio) → send → finalize+audit; **revert ad approvato
+  + audit `invio_fallito`** su errore.
+- `composeQuoteEmail` estratto da `regenerateDraftFor` (testo/PDF deterministici da DB, condiviso).
+- Rate limit durevole da `audit_log` (conteggio `inviato`/minuto), nessuna tabella nuova.
+- UI: bottone Invia con **conferma (destinatario in chiaro)**, badge/colonna "Inviato", azioni
+  nascoste su stato terminale. `inviaAction` non lancia mai al client (ritorna messaggio).
+- env: `SEND_ENABLED` (default false), `SEND_REDIRECT_TO`, `SEND_RATE_LIMIT_PER_MIN`.
+
+**Criterio piano → ✅ verificato dal vivo (browser + Gmail reale):**
+- SEND_ENABLED=false → "Invio disabilitato", stato invariato ✓.
+- Riga da verificare → pulsante disabilitato ✓ (email 20).
+- **Invio reale**: casella configurata SMTP dal pannello admin (App Password cifrata `v1:…`),
+  preventivo email 19 → SMTP `smtp.gmail.com:465` → message-id reale `<…@gmail.com>`, stato→`inviato`,
+  redirect a `valdanito994@gmail.com` (mai al cliente finto), **messaggio in [Gmail]/Posta inviata**
+  (verificato via IMAP), badge "Inviato", azioni sparite ✓.
+- Doppio invio impedito: claim idempotente + UI nasconde le azioni; 1 sola copia in Sent ✓.
+- Audit: `inviato` (destinatario+message-id) **e** `invio_fallito` del 1° tentativo ✓.
+
+**Problema reale trovato dal vivo:** `generateQuotePdf` (Puppeteer→ws→`bufferutil`) fallisce in
+questo dev-env con "bufferUtil.mask is not a function" → il 1° invio è fallito **ma la macchina a
+stati ha retto** (revert ad `approvato`, audit `invio_fallito`), il 2° con `WS_NO_BUFFER_UTIL=1` è
+riuscito. Flag aggiunto a `.env.example` (workaround dev; in Docker/Linux non serve). Stesso rischio
+valeva già per la rigenerazione bozza T5.3.
+
+Test nuovi: 20 (compose 5, smtp-sender 3, send-quote 11, deriveColonna 1). Commit `88c436a`.
+
+**Debiti aperti:**
+- Finestra minima claim↔send se il processo crasha (`ponytail:` in codice): preventivo resta
+  `inviato` senza email, recuperabile a mano.
+- APPEND in inviati best-effort (se fallisce, email partita ma non archiviata — loggato, no ritento).
+- **Gmail per SMTP salva già in Sent da solo** + il nostro APPEND: possibile doppia copia su Gmail
+  (nel test ne è comparsa 1 sola — dedup per message-id). Per provider Gmail via SMTP valutare di
+  saltare l'APPEND.
+- Errori tsc pre-esistenti in `route.test.ts`/`admin-route.test.ts` (non nostri, `next build` non li controlla).
+- Warning peer `nodemailer` v6 vs next-auth v7/8 (Email provider non usato, benigno).
+- Preventivo email 19 ora `inviato` (test reale) — stato veritiero, non ripristinato.
+
+---
 
 ### ✅ T5.5 — Scheduler polling + controllo da interfaccia — 2026-07-24
 Anticipato prima di T5.6 (tua scelta). Sviluppato in Opus (tuo override; il piano dava Sonnet
