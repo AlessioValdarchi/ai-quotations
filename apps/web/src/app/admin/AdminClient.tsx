@@ -496,6 +496,9 @@ function UtentiTab({
   const key = (u: number, c: number) => `${u}:${c}`;
   const assigned = new Set(assegnazioni.map((a) => key(a.utenteId, a.casellaId)));
 
+  const [nuovo, setNuovo] = useState({ nome: "", email: "", ruolo: "operatore", password: "" });
+  const [errore, setErrore] = useState<string | null>(null);
+
   async function toggle(utenteId: number, casellaId: number, next: boolean) {
     setPending(key(utenteId, casellaId));
     try {
@@ -506,7 +509,71 @@ function UtentiTab({
     }
   }
 
+  async function aggiungiUtente() {
+    setErrore(null);
+    try {
+      await api("/api/admin/utenti", "POST", nuovo);
+      setNuovo({ nome: "", email: "", ruolo: "operatore", password: "" });
+      router.refresh();
+    } catch (e) {
+      setErrore(e instanceof Error ? e.message : "Errore creazione utente");
+    }
+  }
+
+  async function cambiaRuolo(id: number, ruolo: string) {
+    await api(`/api/admin/utenti/${id}`, "PATCH", { ruolo });
+    router.refresh();
+  }
+
+  async function eliminaUtente(id: number, nome: string) {
+    if (!confirm(`Eliminare l'utente "${nome}"? Le sue assegnazioni verranno rimosse.`)) return;
+    await api(`/api/admin/utenti/${id}`, "DELETE");
+    router.refresh();
+  }
+
   return (
+    <div style={{ display: "grid", gap: 16 }}>
+      <div className="card" style={{ padding: 20 }}>
+        <h2 style={{ fontSize: 16, fontWeight: 600, marginBottom: 12 }}>Utenti</h2>
+        <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1.6fr 1fr 1.4fr auto", gap: 8, alignItems: "end", marginBottom: 12 }}>
+          <label className="field">Nome<input value={nuovo.nome} onChange={(e) => setNuovo({ ...nuovo, nome: e.target.value })} /></label>
+          <label className="field">Email<input value={nuovo.email} onChange={(e) => setNuovo({ ...nuovo, email: e.target.value })} /></label>
+          <label className="field">Ruolo
+            <select value={nuovo.ruolo} onChange={(e) => setNuovo({ ...nuovo, ruolo: e.target.value })}>
+              <option value="operatore">operatore</option>
+              <option value="admin">admin</option>
+              <option value="viewer">viewer</option>
+            </select>
+          </label>
+          <label className="field">Password<input type="password" value={nuovo.password} onChange={(e) => setNuovo({ ...nuovo, password: e.target.value })} autoComplete="new-password" /></label>
+          <button className="btn btn-primary" onClick={aggiungiUtente}>Aggiungi utente</button>
+        </div>
+        {errore ? <p style={{ color: "var(--rose-fg)" }}>{errore}</p> : null}
+        <table>
+          <thead>
+            <tr><th>Nome</th><th>Email</th><th>Ruolo</th><th></th></tr>
+          </thead>
+          <tbody>
+            {utenti.map((u) => (
+              <tr key={u.id}>
+                <td style={{ fontWeight: 600, color: "var(--text-strong)" }}>{u.nome}</td>
+                <td>{u.email}</td>
+                <td>
+                  <select defaultValue={u.ruolo} onChange={(e) => cambiaRuolo(u.id, e.target.value)} aria-label={`Ruolo di ${u.nome}`}>
+                    <option value="operatore">operatore</option>
+                    <option value="admin">admin</option>
+                    <option value="viewer">viewer</option>
+                  </select>
+                </td>
+                <td style={{ textAlign: "right" }}>
+                  <button className="btn btn-danger" onClick={() => eliminaUtente(u.id, u.nome)} aria-label={`Elimina ${u.nome}`}>Elimina</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
     <div className="card" style={{ padding: 20, overflowX: "auto" }}>
       <h2 style={{ fontSize: 16, fontWeight: 600, marginBottom: 4 }}>Assegnazioni operatori ↔ caselle</h2>
       <p style={{ color: "var(--text-muted)", fontSize: 12, marginBottom: 12 }}>
@@ -546,6 +613,7 @@ function UtentiTab({
           ))}
         </tbody>
       </table>
+    </div>
     </div>
   );
 }

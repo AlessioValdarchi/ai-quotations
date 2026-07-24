@@ -25,3 +25,12 @@ export {
   setAssegnazione,
   type UtenteView,
 } from "./assignments.js";
+export {
+  UtenteCreateSchema,
+  RuoloSchema,
+  buildUtenteInsert,
+  createUtente,
+  updateRuoloUtente,
+  deleteUtente,
+  type UtenteCreate,
+} from "./users.js";
