@@ -1,0 +1,551 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import type { CasellaAdminView, UtenteView } from "@ai-quotations/shared/caselle";
+
+type Assegnazione = { utenteId: number; casellaId: number };
+
+async function api(url: string, method: string, body?: unknown) {
+  const res = await fetch(url, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error ?? `Errore ${res.status}`);
+  }
+  return res.json().catch(() => ({}));
+}
+
+function StatoBadge({ stato }: { stato: CasellaAdminView["stato"] }) {
+  const map = {
+    attiva: ["badge-green", "Attiva"],
+    sospesa: ["badge-amber", "Sospesa"],
+    errore: ["badge-rose", "Errore"],
+  } as const;
+  const [cls, label] = map[stato];
+  return <span className={`badge ${cls}`}>{label}</span>;
+}
+
+export function AdminClient({
+  caselle,
+  utenti,
+  assegnazioni,
+}: {
+  caselle: CasellaAdminView[];
+  utenti: UtenteView[];
+  assegnazioni: Assegnazione[];
+}) {
+  const [tab, setTab] = useState<"caselle" | "utenti">("caselle");
+
+  return (
+    <main style={{ maxWidth: 1000, margin: "0 auto", padding: "32px 24px" }}>
+      <header style={{ marginBottom: 24 }}>
+        <h1 style={{ fontSize: 28, fontWeight: 700 }}>Amministrazione</h1>
+        <p style={{ color: "var(--text-muted)", marginTop: 4 }}>
+          Caselle email, credenziali e assegnazioni operatori.
+        </p>
+      </header>
+
+      <div role="tablist" style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+        <button
+          role="tab"
+          aria-selected={tab === "caselle"}
+          className="tab"
+          onClick={() => setTab("caselle")}
+        >
+          Caselle email
+        </button>
+        <button
+          role="tab"
+          aria-selected={tab === "utenti"}
+          className="tab"
+          onClick={() => setTab("utenti")}
+        >
+          Utenti
+        </button>
+      </div>
+
+      {tab === "caselle" ? (
+        <CaselleTab caselle={caselle} />
+      ) : (
+        <UtentiTab utenti={utenti} caselle={caselle} assegnazioni={assegnazioni} />
+      )}
+    </main>
+  );
+}
+
+function CaselleTab({ caselle }: { caselle: CasellaAdminView[] }) {
+  const [editing, setEditing] = useState<CasellaAdminView | "new" | null>(null);
+  const router = useRouter();
+
+  async function onDelete(c: CasellaAdminView) {
+    if (!confirm(`Eliminare la casella "${c.nome}"?`)) return;
+    await api(`/api/admin/caselle/${c.id}`, "DELETE");
+    router.refresh();
+  }
+
+  if (editing) {
+    return (
+      <CasellaForm
+        casella={editing === "new" ? null : editing}
+        onDone={() => {
+          setEditing(null);
+          router.refresh();
+        }}
+        onCancel={() => setEditing(null)}
+      />
+    );
+  }
+
+  return (
+    <div className="card" style={{ padding: 20 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+        <h2 style={{ fontSize: 16, fontWeight: 600 }}>Caselle configurate</h2>
+        <button className="btn btn-primary" onClick={() => setEditing("new")}>
+          Aggiungi casella email
+        </button>
+      </div>
+
+      {caselle.length === 0 ? (
+        <p style={{ color: "var(--text-muted)" }}>Nessuna casella configurata.</p>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th>Nome</th>
+              <th>Indirizzo</th>
+              <th>Stato</th>
+              <th>Ultimo controllo</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {caselle.map((c) => (
+              <tr key={c.id}>
+                <td style={{ fontWeight: 600, color: "var(--text-strong)" }}>{c.nome}</td>
+                <td>{c.indirizzo}</td>
+                <td>
+                  <StatoBadge stato={c.stato} />
+                  {c.stato === "errore" && c.ultimoErrore ? (
+                    <div style={{ color: "var(--rose-fg)", fontSize: 12, marginTop: 4 }}>
+                      {c.ultimoErrore}
+                    </div>
+                  ) : null}
+                </td>
+                <td style={{ color: "var(--text-muted)", fontSize: 12 }}>
+                  {c.ultimoPollAt ? new Date(c.ultimoPollAt).toLocaleString("it-IT") : "mai"}
+                </td>
+                <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                  <button className="btn" onClick={() => setEditing(c)}>Modifica</button>{" "}
+                  <button className="btn btn-danger" onClick={() => onDelete(c)} aria-label={`Elimina ${c.nome}`}>
+                    Elimina
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+type FormState = {
+  nome: string;
+  provider: "imap" | "gmail" | "microsoft";
+  indirizzo: string;
+  host: string;
+  port: string;
+  secure: boolean;
+  cartella: string;
+  cartellaDrafts: string;
+  cartellaInviati: string;
+  lookbackDays: string;
+  whitelist: string;
+  credenzialeLettura: string;
+  smtpHost: string;
+  smtpPort: string;
+  smtpSecure: boolean;
+  smtpUser: string;
+  credenzialeInvio: string;
+  attiva: boolean;
+};
+
+function initialForm(c: CasellaAdminView | null): FormState {
+  return {
+    nome: c?.nome ?? "",
+    provider: c?.provider ?? "imap",
+    indirizzo: c?.indirizzo ?? "",
+    host: c?.host ?? "",
+    port: c?.port != null ? String(c.port) : "993",
+    secure: c?.secure ?? true,
+    cartella: c?.cartella ?? "INBOX",
+    cartellaDrafts: c?.cartellaDrafts ?? "Drafts",
+    cartellaInviati: c?.cartellaInviati ?? "Sent",
+    lookbackDays: c?.lookbackDays != null ? String(c.lookbackDays) : "2",
+    whitelist: c?.whitelistMittenti?.join(", ") ?? "",
+    credenzialeLettura: "",
+    smtpHost: c?.smtpHost ?? "",
+    smtpPort: c?.smtpPort != null ? String(c.smtpPort) : "465",
+    smtpSecure: c?.smtpSecure ?? true,
+    smtpUser: c?.smtpUser ?? "",
+    credenzialeInvio: "",
+    attiva: c?.attiva ?? true,
+  };
+}
+
+function toBody(f: FormState, includeCreds: { lettura: boolean; invio: boolean }) {
+  const body: Record<string, unknown> = {
+    nome: f.nome,
+    provider: f.provider,
+    indirizzo: f.indirizzo,
+    host: f.host || null,
+    port: f.port ? Number(f.port) : null,
+    secure: f.secure,
+    cartella: f.cartella,
+    cartellaDrafts: f.cartellaDrafts,
+    cartellaInviati: f.cartellaInviati,
+    lookbackDays: Number(f.lookbackDays),
+    whitelistMittenti: f.whitelist
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+    smtpHost: f.smtpHost || null,
+    smtpPort: f.smtpPort ? Number(f.smtpPort) : null,
+    smtpSecure: f.smtpSecure,
+    smtpUser: f.smtpUser || null,
+    attiva: f.attiva,
+  };
+  if (includeCreds.lettura && f.credenzialeLettura) body.credenzialeLettura = f.credenzialeLettura;
+  if (includeCreds.invio && f.credenzialeInvio) body.credenzialeInvio = f.credenzialeInvio;
+  return body;
+}
+
+function CasellaForm({
+  casella,
+  onDone,
+  onCancel,
+}: {
+  casella: CasellaAdminView | null;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const isNew = casella === null;
+  const [f, setF] = useState<FormState>(() => initialForm(casella));
+  // In modifica le credenziali salvate non si rileggono: campo mascherato finché non si sostituisce.
+  const [replaceLettura, setReplaceLettura] = useState(isNew);
+  const [replaceInvio, setReplaceInvio] = useState(isNew);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<null | {
+    read: { ok: boolean; error?: string };
+    send: { ok: boolean; error?: string };
+  }>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const set = <K extends keyof FormState>(k: K, v: FormState[K]) =>
+    setF((prev) => ({ ...prev, [k]: v }));
+
+  async function onTest() {
+    setTesting(true);
+    setError(null);
+    setTestResult(null);
+    try {
+      const result = await api("/api/admin/caselle/test-connection", "POST", {
+        provider: f.provider,
+        indirizzo: f.indirizzo,
+        host: f.host || null,
+        port: f.port ? Number(f.port) : null,
+        secure: f.secure,
+        cartella: f.cartella,
+        credenzialeLettura: f.credenzialeLettura,
+        smtpHost: f.smtpHost || null,
+        smtpPort: f.smtpPort ? Number(f.smtpPort) : null,
+        smtpSecure: f.smtpSecure,
+        smtpUser: f.smtpUser || null,
+        credenzialeInvio: f.credenzialeInvio,
+      });
+      setTestResult(result);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Errore test");
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  async function onSave() {
+    setSaving(true);
+    setError(null);
+    try {
+      const body = toBody(f, { lettura: replaceLettura, invio: replaceInvio });
+      if (isNew) {
+        await api("/api/admin/caselle", "POST", body);
+      } else {
+        await api(`/api/admin/caselle/${casella!.id}`, "PATCH", body);
+      }
+      onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Errore salvataggio");
+      setSaving(false);
+    }
+  }
+
+  const grid3 = { display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 } as const;
+
+  return (
+    <div className="card" style={{ padding: 20, display: "grid", gap: 16 }}>
+      <h2 style={{ fontSize: 16, fontWeight: 600 }}>
+        {isNew ? "Aggiungi casella email" : `Modifica "${casella!.nome}"`}
+      </h2>
+
+      <section style={grid3}>
+        <label className="field">
+          Nome
+          <input value={f.nome} onChange={(e) => set("nome", e.target.value)} />
+        </label>
+        <label className="field">
+          Provider
+          <select value={f.provider} onChange={(e) => set("provider", e.target.value as FormState["provider"])}>
+            <option value="imap">IMAP</option>
+            <option value="gmail">Gmail</option>
+            <option value="microsoft">Outlook</option>
+          </select>
+        </label>
+        <label className="field">
+          Indirizzo
+          <input value={f.indirizzo} onChange={(e) => set("indirizzo", e.target.value)} />
+        </label>
+      </section>
+
+      <fieldset style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 16, margin: 0 }}>
+        <legend style={{ padding: "0 8px", color: "var(--text-muted)", fontSize: 12, fontWeight: 600 }}>
+          Lettura (IMAP)
+        </legend>
+        <div style={grid3}>
+          <label className="field">
+            Host
+            <input value={f.host} onChange={(e) => set("host", e.target.value)} />
+          </label>
+          <label className="field">
+            Porta
+            <input value={f.port} onChange={(e) => set("port", e.target.value)} inputMode="numeric" />
+          </label>
+          <label className="field" style={{ alignSelf: "end" }}>
+            <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <input type="checkbox" checked={f.secure} onChange={(e) => set("secure", e.target.checked)} /> TLS
+            </span>
+          </label>
+        </div>
+        <div style={{ marginTop: 12 }}>
+          <CredentialField
+            label="Password IMAP"
+            value={f.credenzialeLettura}
+            onChange={(v) => set("credenzialeLettura", v)}
+            replace={replaceLettura}
+            setReplace={setReplaceLettura}
+            isNew={isNew}
+          />
+        </div>
+      </fieldset>
+
+      <fieldset style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 16, margin: 0 }}>
+        <legend style={{ padding: "0 8px", color: "var(--text-muted)", fontSize: 12, fontWeight: 600 }}>
+          Invio (SMTP)
+        </legend>
+        <div style={grid3}>
+          <label className="field">
+            Host SMTP
+            <input value={f.smtpHost} onChange={(e) => set("smtpHost", e.target.value)} />
+          </label>
+          <label className="field">
+            Porta SMTP
+            <input value={f.smtpPort} onChange={(e) => set("smtpPort", e.target.value)} inputMode="numeric" />
+          </label>
+          <label className="field" style={{ alignSelf: "end" }}>
+            <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <input type="checkbox" checked={f.smtpSecure} onChange={(e) => set("smtpSecure", e.target.checked)} /> TLS
+            </span>
+          </label>
+          <label className="field">
+            Utente SMTP
+            <input value={f.smtpUser} onChange={(e) => set("smtpUser", e.target.value)} />
+          </label>
+          <label className="field">
+            Cartella inviati
+            <input value={f.cartellaInviati} onChange={(e) => set("cartellaInviati", e.target.value)} />
+          </label>
+        </div>
+        <div style={{ marginTop: 12 }}>
+          <CredentialField
+            label="Password SMTP"
+            value={f.credenzialeInvio}
+            onChange={(v) => set("credenzialeInvio", v)}
+            replace={replaceInvio}
+            setReplace={setReplaceInvio}
+            isNew={isNew}
+          />
+        </div>
+      </fieldset>
+
+      <fieldset style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 16, margin: 0 }}>
+        <legend style={{ padding: "0 8px", color: "var(--text-muted)", fontSize: 12, fontWeight: 600 }}>
+          Filtri e cartelle
+        </legend>
+        <div style={grid3}>
+          <label className="field">
+            Cartella lettura
+            <input value={f.cartella} onChange={(e) => set("cartella", e.target.value)} />
+          </label>
+          <label className="field">
+            Cartella bozze
+            <input value={f.cartellaDrafts} onChange={(e) => set("cartellaDrafts", e.target.value)} />
+          </label>
+          <label className="field">
+            Giorni lookback
+            <input value={f.lookbackDays} onChange={(e) => set("lookbackDays", e.target.value)} inputMode="numeric" />
+          </label>
+          <label className="field" style={{ gridColumn: "1 / -1" }}>
+            Whitelist mittenti (separati da virgola)
+            <input value={f.whitelist} onChange={(e) => set("whitelist", e.target.value)} />
+          </label>
+          <label className="field" style={{ alignSelf: "end" }}>
+            <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <input type="checkbox" checked={f.attiva} onChange={(e) => set("attiva", e.target.checked)} /> Attiva
+            </span>
+          </label>
+        </div>
+      </fieldset>
+
+      {testResult ? (
+        <div className="card" style={{ padding: 12, boxShadow: "none", display: "grid", gap: 6 }}>
+          <div>
+            Lettura:{" "}
+            <span className={`badge ${testResult.read.ok ? "badge-green" : "badge-rose"}`}>
+              {testResult.read.ok ? "OK" : testResult.read.error ?? "errore"}
+            </span>
+          </div>
+          <div>
+            Invio:{" "}
+            <span className={`badge ${testResult.send.ok ? "badge-green" : "badge-rose"}`}>
+              {testResult.send.ok ? "OK" : testResult.send.error ?? "errore"}
+            </span>
+          </div>
+        </div>
+      ) : null}
+
+      {error ? <p style={{ color: "var(--rose-fg)" }}>{error}</p> : null}
+
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+        <button className="btn" onClick={onCancel}>Annulla</button>
+        <button className="btn" onClick={onTest} disabled={testing}>
+          {testing ? "Verifica…" : "Testa connessione"}
+        </button>
+        <button className="btn btn-primary" onClick={onSave} disabled={saving}>
+          {saving ? "Salvataggio…" : "Salva"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function CredentialField({
+  label,
+  value,
+  onChange,
+  replace,
+  setReplace,
+  isNew,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  replace: boolean;
+  setReplace: (v: boolean) => void;
+  isNew: boolean;
+}) {
+  if (!isNew && !replace) {
+    return (
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <span style={{ fontSize: 14, letterSpacing: 2 }}>••••••••</span>
+        <button className="btn" type="button" onClick={() => setReplace(true)}>Sostituisci</button>
+      </div>
+    );
+  }
+  return (
+    <label className="field" style={{ maxWidth: 320 }}>
+      {label}
+      <input type="password" value={value} onChange={(e) => onChange(e.target.value)} autoComplete="new-password" />
+    </label>
+  );
+}
+
+function UtentiTab({
+  utenti,
+  caselle,
+  assegnazioni,
+}: {
+  utenti: UtenteView[];
+  caselle: CasellaAdminView[];
+  assegnazioni: Assegnazione[];
+}) {
+  const router = useRouter();
+  const [pending, setPending] = useState<string | null>(null);
+  const key = (u: number, c: number) => `${u}:${c}`;
+  const assigned = new Set(assegnazioni.map((a) => key(a.utenteId, a.casellaId)));
+
+  async function toggle(utenteId: number, casellaId: number, next: boolean) {
+    setPending(key(utenteId, casellaId));
+    try {
+      await api("/api/admin/assegnazioni", "POST", { utenteId, casellaId, assigned: next });
+      router.refresh();
+    } finally {
+      setPending(null);
+    }
+  }
+
+  return (
+    <div className="card" style={{ padding: 20, overflowX: "auto" }}>
+      <h2 style={{ fontSize: 16, fontWeight: 600, marginBottom: 4 }}>Assegnazioni operatori ↔ caselle</h2>
+      <p style={{ color: "var(--text-muted)", fontSize: 12, marginBottom: 12 }}>
+        L&apos;admin vede tutte le caselle; l&apos;assegnazione decide cosa vede ciascun operatore.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Utente</th>
+            {caselle.map((c) => (
+              <th key={c.id} style={{ textAlign: "center" }}>{c.nome}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {utenti.map((u) => (
+            <tr key={u.id}>
+              <td>
+                <div style={{ fontWeight: 600, color: "var(--text-strong)" }}>{u.nome}</div>
+                <div style={{ color: "var(--text-muted)", fontSize: 12 }}>{u.email} · {u.ruolo}</div>
+              </td>
+              {caselle.map((c) => {
+                const isOn = assigned.has(key(u.id, c.id));
+                return (
+                  <td key={c.id} style={{ textAlign: "center" }}>
+                    <input
+                      type="checkbox"
+                      checked={isOn}
+                      disabled={u.ruolo === "admin" || pending === key(u.id, c.id)}
+                      onChange={(e) => toggle(u.id, c.id, e.target.checked)}
+                      aria-label={`${u.nome} accede a ${c.nome}`}
+                    />
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

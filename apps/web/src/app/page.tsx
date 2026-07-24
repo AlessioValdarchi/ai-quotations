@@ -12,6 +12,11 @@ export default async function Home() {
             Accesso come <strong>{user.name}</strong> — ruolo{" "}
             <strong>{user.ruolo}</strong>
           </p>
+          {user.ruolo === "admin" ? (
+            <p>
+              <a href="/admin">Amministrazione</a>
+            </p>
+          ) : null}
           <form
             action={async () => {
               "use server";
