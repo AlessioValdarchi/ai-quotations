@@ -9,6 +9,7 @@ const mockClient = {
   fetchOne: vi.fn(),
   append: vi.fn(),
   messageFlagsAdd: vi.fn(),
+  messageDelete: vi.fn(),
 };
 
 vi.mock("imapflow", () => ({
@@ -318,5 +319,32 @@ describe("ImapMailProvider.addLabel", () => {
     await provider.addLabel("7", "elaborato-ai");
 
     expect(mockClient.messageFlagsAdd).toHaveBeenCalledWith("7", ["elaborato-ai"], { uid: true });
+  });
+});
+
+describe("ImapMailProvider.deleteDraft", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockClient.getMailboxLock.mockResolvedValue({ release: vi.fn() });
+  });
+
+  it("deletes the draft by UID from the configured Drafts folder", async () => {
+    mockClient.messageDelete.mockResolvedValue(true);
+    const provider = makeProvider({ cartellaDrafts: "[Gmail]/Bozze" });
+
+    await provider.deleteDraft("42");
+
+    expect(mockClient.getMailboxLock).toHaveBeenCalledWith("[Gmail]/Bozze");
+    expect(mockClient.messageDelete).toHaveBeenCalledWith("42", { uid: true });
+  });
+
+  it("releases the lock even if messageDelete throws", async () => {
+    const release = vi.fn();
+    mockClient.getMailboxLock.mockResolvedValue({ release });
+    mockClient.messageDelete.mockRejectedValue(new Error("boom"));
+    const provider = makeProvider();
+
+    await expect(provider.deleteDraft("1")).rejects.toThrow("boom");
+    expect(release).toHaveBeenCalled();
   });
 });

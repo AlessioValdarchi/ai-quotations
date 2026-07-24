@@ -163,6 +163,17 @@ export class ImapMailProvider implements MailProvider {
     });
   }
 
+  async deleteDraft(id: string): Promise<void> {
+    await this.withConnection(async (client) => {
+      const lock = await client.getMailboxLock(this.config.cartellaDrafts);
+      try {
+        await client.messageDelete(String(id), { uid: true });
+      } finally {
+        lock.release();
+      }
+    });
+  }
+
   async addLabel(id: string, label: string): Promise<void> {
     await this.withMailbox(async (client) => {
       await client.messageFlagsAdd(id, [label], { uid: true });

@@ -72,6 +72,11 @@ describe("drizzle schema migrations", () => {
     expect(sql).toContain("ADD VALUE 'viewer'");
   });
 
+  it("adds draft reference columns to preventivi_generati (T5.3 draft lifecycle)", () => {
+    expect(sql).toContain('ALTER TABLE "preventivi_generati" ADD COLUMN "draft_uid" varchar(128)');
+    expect(sql).toContain('ALTER TABLE "preventivi_generati" ADD COLUMN "draft_folder" varchar(256)');
+  });
+
   it("creates righe_preventivo and audit_log tables (T5.3)", () => {
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS "righe_preventivo"');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS "audit_log"');

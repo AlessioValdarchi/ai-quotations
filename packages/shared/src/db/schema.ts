@@ -246,6 +246,10 @@ export const preventiviGenerati = pgTable("preventivi_generati", {
   stato: statoPreventivoEnum().notNull().default("bozza"),
   totale: numeric({ precision: 10, scale: 2 }),
   pdfPath: text("pdf_path"),
+  // Riferimento della bozza scritta nei Drafts della casella (T4.3): serve a T5.3 per
+  // sostituirla su modifica e rimuoverla su eliminazione. null se non esiste una bozza reale.
+  draftUid: varchar("draft_uid", { length: 128 }),
+  draftFolder: varchar("draft_folder", { length: 256 }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
 import { eq } from "drizzle-orm";
-import { emailRicevute, preventiviGenerati, type Db } from "../db/index.js";
+import { emailRicevute, preventiviGenerati, righePreventivo, caselleEmail, type Db } from "../db/index.js";
 import { extractEmailData } from "../extraction/extract.js";
 import { matchCatalog } from "../matching/match.js";
 import type { MatchTarget, ProductMatch } from "../matching/types.js";
@@ -48,6 +48,7 @@ export async function processQuoteEmail(
   const righeOutcome: LineOutcome[] = [];
   const draftRighe: DraftLineInput[] = [];
   const pdfRighe: QuotePdfLine[] = [];
+  const righeInsert: (typeof righePreventivo.$inferInsert)[] = [];
 
   for (const linea of extracted.prodotti) {
     const matches = await matchCatalog(db, linea, target);
@@ -57,6 +58,17 @@ export async function processQuoteEmail(
       : undefined;
 
     righeOutcome.push({ descrizioneLibera: linea.descrizioneLibera, match, prezzo });
+    righeInsert.push({
+      preventivoId: 0, // valorizzato dopo l'insert del preventivo
+      prodottoId: match?.prodotto.id ?? null,
+      descrizione: match ? `${linea.descrizioneLibera} (${match.prodotto.codice})` : linea.descrizioneLibera,
+      quantita: String(linea.quantita),
+      prezzoUnitario: prezzo ? String(prezzo.prezzoUnitarioNetto) : null,
+      scontoPercentuale: prezzo ? String(prezzo.scontoApplicato) : "0",
+      imponibile: prezzo ? String(prezzo.imponibile) : null,
+      daVerificare: !match || !prezzo,
+      motivoVerifica: !match || !prezzo ? "Prodotto non identificato" : null,
+    });
 
     const motivoChiarimento =
       !match || !prezzo ? `Prodotto non identificato: ${linea.descrizioneLibera}` : undefined;
@@ -92,6 +104,11 @@ export async function processQuoteEmail(
     .values({ emailId: input.emailId, stato: "bozza" })
     .returning({ id: preventiviGenerati.id });
 
+  // Persiste le righe (T5.3): l'operatore potrà modificarle per riga con ricalcolo T3.3.
+  await db
+    .insert(righePreventivo)
+    .values(righeInsert.map((r) => ({ ...r, preventivoId: preventivo.id })));
+
   const numeroPreventivo = `${new Date().getFullYear()}-${String(preventivo.id).padStart(3, "0")}`;
   const totale = draftRighe.reduce((sum, r) => sum + (r.prezzo?.totale ?? 0), 0);
 
@@ -114,12 +131,23 @@ export async function processQuoteEmail(
     .set({ totale: totale.toFixed(2), pdfPath })
     .where(eq(preventiviGenerati.id, preventivo.id));
 
-  await provider.createDraft({
+  const { draftId } = await provider.createDraft({
     to: input.mittente,
     subject: draft.oggetto,
     text: draft.corpo,
     attachments: [{ filename: pdfFilename, content: pdfBuffer, contentType: "application/pdf" }],
   });
+
+  // Salva il riferimento della bozza per poterla sostituire/rimuovere da T5.3.
+  const [casella] = await db
+    .select({ cartellaDrafts: caselleEmail.cartellaDrafts })
+    .from(caselleEmail)
+    .where(eq(caselleEmail.id, input.casellaId))
+    .limit(1);
+  await db
+    .update(preventiviGenerati)
+    .set({ draftUid: draftId, draftFolder: casella?.cartellaDrafts ?? null })
+    .where(eq(preventiviGenerati.id, preventivo.id));
 
   await db
     .update(emailRicevute)

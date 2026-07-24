@@ -74,5 +74,7 @@ export interface MailProvider {
   fetchMessage(id: string): Promise<MailMessage>;
   fetchAttachments(id: string): Promise<MailAttachment[]>;
   createDraft(input: DraftInput): Promise<{ draftId: string }>;
+  // Rimuove una bozza dai Drafts (T5.3: sostituzione su modifica, rimozione su eliminazione).
+  deleteDraft(id: string): Promise<void>;
   addLabel(id: string, label: string): Promise<void>;
 }

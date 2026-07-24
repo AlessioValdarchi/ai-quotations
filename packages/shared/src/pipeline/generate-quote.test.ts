@@ -66,7 +66,11 @@ function makeDb() {
   const values = vi.fn(() => ({ returning: insertReturning }));
   const insert = vi.fn(() => ({ values }));
   const update = vi.fn(() => ({ set }));
-  return { insert, update, _set: set, _setWhere: setWhere, _insertReturning: insertReturning } as unknown as Db & {
+  const selectLimit = vi.fn().mockResolvedValue([{ cartellaDrafts: "Drafts" }]);
+  const selectWhere = vi.fn(() => ({ limit: selectLimit }));
+  const selectFrom = vi.fn(() => ({ where: selectWhere }));
+  const select = vi.fn(() => ({ from: selectFrom }));
+  return { insert, update, select, _set: set, _setWhere: setWhere, _insertReturning: insertReturning } as unknown as Db & {
     _set: typeof set;
     _setWhere: typeof setWhere;
     _insertReturning: typeof insertReturning;
