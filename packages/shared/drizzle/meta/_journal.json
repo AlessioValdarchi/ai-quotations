@@ -43,6 +43,13 @@
       "when": 1784879146843,
       "tag": "0005_icy_silverclaw",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1784910187945,
+      "tag": "0006_chunky_namor",
+      "breakpoints": true
     }
   ]
 }

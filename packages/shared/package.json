@@ -28,6 +28,7 @@
     "db:migrate": "node --import tsx src/db/migrate.ts",
     "db:seed": "node --import tsx src/db/seed.ts",
     "db:dev-set-passwords": "node --import tsx src/db/dev-set-passwords.ts",
+    "db:dev-seed-preventivi": "node --import tsx src/db/dev-seed-preventivi.ts",
     "db:embed-catalog": "node --import tsx src/db/embed-catalog.ts",
     "db:dev-wire-test-casella": "node --import tsx src/db/dev-wire-test-casella.ts",
     "mail:verify-live": "node --import tsx src/mail/verify-live.ts",

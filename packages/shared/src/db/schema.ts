@@ -286,3 +286,41 @@ export const permute = pgTable("permute", {
     .defaultNow()
     .notNull(),
 });
+
+// Righe di un preventivo generato (T5.3): persistite per permettere la modifica per riga
+// dall'operatore. prezzo/imponibile SEMPRE dal motore deterministico (T3.3), mai a mano.
+// Riga senza prodotto/prezzo risolto → da_verificare=true col motivo (regola d'oro 1).
+export const righePreventivo = pgTable("righe_preventivo", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  preventivoId: integer("preventivo_id")
+    .notNull()
+    .references(() => preventiviGenerati.id, { onDelete: "cascade" }),
+  prodottoId: integer("prodotto_id").references(() => prodotti.id),
+  descrizione: text(),
+  quantita: numeric({ precision: 10, scale: 2 }).notNull().default("1"),
+  prezzoUnitario: numeric("prezzo_unitario", { precision: 10, scale: 2 }),
+  scontoPercentuale: numeric("sconto_percentuale", { precision: 5, scale: 2 })
+    .notNull()
+    .default("0"),
+  imponibile: numeric({ precision: 10, scale: 2 }),
+  daVerificare: boolean("da_verificare").notNull().default(false),
+  motivoVerifica: text("motivo_verifica"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+// Audit trail (T5.3, esteso in T5.6/T6.2): chi ha fatto cosa su un preventivo e quando.
+// azione: approvato | modificato | eliminato | ripristinato | inviato (T5.6).
+export const auditLog = pgTable("audit_log", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  preventivoId: integer("preventivo_id").references(() => preventiviGenerati.id, {
+    onDelete: "set null",
+  }),
+  utenteId: integer("utente_id").references(() => utenti.id),
+  azione: varchar({ length: 64 }).notNull(),
+  dettaglio: text(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});

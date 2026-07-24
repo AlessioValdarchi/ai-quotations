@@ -72,6 +72,15 @@ describe("drizzle schema migrations", () => {
     expect(sql).toContain("ADD VALUE 'viewer'");
   });
 
+  it("creates righe_preventivo and audit_log tables (T5.3)", () => {
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS "righe_preventivo"');
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS "audit_log"');
+    expect(sql).toContain('"da_verificare" boolean DEFAULT false NOT NULL');
+    expect(sql).toContain(
+      'FOREIGN KEY ("preventivo_id") REFERENCES "public"."preventivi_generati"("id")',
+    );
+  });
+
   it("adds SMTP/send + status columns to caselle_email (T5.2/T5.6)", () => {
     expect(sql).toContain(
       `ALTER TABLE "caselle_email" ADD COLUMN "cartella_inviati" varchar(256) DEFAULT 'Sent' NOT NULL`,
