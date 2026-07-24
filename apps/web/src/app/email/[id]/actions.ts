@@ -14,11 +14,44 @@ import {
   assertPreventivoVisibile,
 } from "../../../lib/preventivo-actions";
 import { removeDraftFor, regenerateDraftFor } from "../../../lib/preventivo-draft";
-import type { SessionUser } from "../../../lib/rbac";
+import { visibleCasellaIds, type SessionUser } from "../../../lib/rbac";
+import { composeQuoteEmail } from "../../../lib/compose-quote-email";
+import { inviaPreventivo } from "../../../lib/send/send-quote";
+import { createSendDb } from "../../../lib/send/create-send-db";
+import { buildSmtpSenderForPreventivo } from "../../../lib/send/build-smtp-sender";
 
 async function currentUser(): Promise<SessionUser> {
   const s = await auth();
   return { id: s!.user.id, ruolo: s!.user.ruolo };
+}
+
+// Invio del preventivo (T5.6). Unica azione irreversibile: passa dall'orchestratore idempotente.
+// Non lancia mai al client — ritorna un messaggio da mostrare nella UI.
+export async function inviaAction(preventivoId: number, emailId: number): Promise<string> {
+  try {
+    const db = getDb();
+    const user = await currentUser();
+    if (user.ruolo !== "admin" && user.ruolo !== "operatore") return "Non autorizzato all'invio";
+
+    const res = await inviaPreventivo(user, preventivoId, {
+      sendDb: createSendDb(db),
+      visibleCasellaIds: await visibleCasellaIds(db, user),
+      compose: () => composeQuoteEmail(db, preventivoId),
+      makeSender: () => buildSmtpSenderForPreventivo(db, preventivoId),
+      sendEnabled: process.env.SEND_ENABLED === "true",
+      redirectTo: process.env.SEND_REDIRECT_TO || undefined,
+      rateLimitPerMin: Number(process.env.SEND_RATE_LIMIT_PER_MIN ?? 10),
+    });
+
+    revalidatePath(`/email/${emailId}`);
+    revalidatePath("/");
+
+    if (res.status === "inviato") return "Preventivo inviato ✓";
+    if (res.status === "gia_inviato") return "Preventivo già inviato";
+    return "Invio disabilitato (SEND_ENABLED=false)";
+  } catch (e) {
+    return `Errore invio: ${e instanceof Error ? e.message : String(e)}`;
+  }
 }
 
 export async function approvaAction(preventivoId: number, emailId: number) {

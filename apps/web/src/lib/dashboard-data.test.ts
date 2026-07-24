@@ -9,6 +9,9 @@ describe("deriveColonna", () => {
   it("preventivo approvato -> approvati", () => {
     expect(deriveColonna("elaborato", "approvato")).toBe("approvati");
   });
+  it("preventivo inviato -> inviati (T5.6)", () => {
+    expect(deriveColonna("elaborato", "inviato")).toBe("inviati");
+  });
   it("preventivo bozza -> pronti", () => {
     expect(deriveColonna("elaborato", "bozza")).toBe("pronti");
   });

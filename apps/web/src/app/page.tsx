@@ -26,6 +26,7 @@ const COLONNE: { key: Colonna; label: string }[] = [
   { key: "ricevute", label: "Email ricevute" },
   { key: "pronti", label: "Pronti per la revisione" },
   { key: "approvati", label: "Approvati" },
+  { key: "inviati", label: "Inviati" },
   { key: "da_verificare", label: "Da verificare" },
 ];
 
@@ -47,6 +48,7 @@ export default async function Dashboard({
     ricevute: queue.length,
     pronti: queue.filter((q) => q.colonna === "pronti").length,
     approvati: queue.filter((q) => q.colonna === "approvati").length,
+    inviati: queue.filter((q) => q.colonna === "inviati").length,
     daVerificare: queue.filter((q) => q.colonna === "da_verificare").length,
   };
 
@@ -90,14 +92,15 @@ export default async function Dashboard({
             ))}
           </nav>
 
-          <section style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, marginBottom: 20 }}>
+          <section style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 12, marginBottom: 20 }}>
             <Kpi label="Email ricevute" value={kpi.ricevute} />
             <Kpi label="Pronti per la revisione" value={kpi.pronti} />
             <Kpi label="Approvati" value={kpi.approvati} />
+            <Kpi label="Inviati" value={kpi.inviati} />
             <Kpi label="Da verificare" value={kpi.daVerificare} />
           </section>
 
-          <section style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, alignItems: "start" }}>
+          <section style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 12, alignItems: "start" }}>
             {COLONNE.map((col) => (
               <Column key={col.key} label={col.label} items={queue.filter((q) => q.colonna === col.key)} />
             ))}

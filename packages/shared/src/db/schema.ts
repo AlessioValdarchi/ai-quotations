@@ -47,6 +47,8 @@ export const statoPreventivoEnum = pgEnum("stato_preventivo", [
   "bozza",
   "approvato",
   "eliminato",
+  // Terminale e idempotente (T5.6): impostato solo dall'invio, mai dall'AI.
+  "inviato",
 ]);
 export const statoPermutaEnum = pgEnum("stato_permuta", [
   "da_valutare",
@@ -250,6 +252,9 @@ export const preventiviGenerati = pgTable("preventivi_generati", {
   // sostituirla su modifica e rimuoverla su eliminazione. null se non esiste una bozza reale.
   draftUid: varchar("draft_uid", { length: 128 }),
   draftFolder: varchar("draft_folder", { length: 256 }),
+  // Invio (T5.6): message-id del messaggio spedito e istante, per stato terminale idempotente e audit.
+  inviatoMessageId: varchar("inviato_message_id", { length: 998 }),
+  inviatoAt: timestamp("inviato_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),

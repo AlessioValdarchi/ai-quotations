@@ -32,6 +32,10 @@ services:
       CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY}
       # "Scansiona ora" chiama il worker sulla rete interna (T5.5).
       WORKER_INTERNAL_URL: http://worker:3001
+      # Invio preventivi (T5.6) — vive solo nel web. In produzione SEND_ENABLED=true.
+      SEND_ENABLED: ${SEND_ENABLED:-false}
+      SEND_REDIRECT_TO: ${SEND_REDIRECT_TO:-}
+      SEND_RATE_LIMIT_PER_MIN: ${SEND_RATE_LIMIT_PER_MIN:-10}
     ports:
       - "3000:3000"
     volumes:

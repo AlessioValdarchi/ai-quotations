@@ -57,6 +57,13 @@
       "when": 1784912135610,
       "tag": "0007_careless_vindicator",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1784928990076,
+      "tag": "0008_complete_surge",
+      "breakpoints": true
     }
   ]
 }

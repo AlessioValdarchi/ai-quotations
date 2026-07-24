@@ -14,8 +14,8 @@ import {
 } from "./rbac";
 
 export type StatoEmail = "nuovo" | "elaborato" | "escalation";
-export type StatoPreventivo = "bozza" | "approvato" | "eliminato";
-export type Colonna = "ricevute" | "pronti" | "approvati" | "da_verificare";
+export type StatoPreventivo = "bozza" | "approvato" | "eliminato" | "inviato";
+export type Colonna = "ricevute" | "pronti" | "approvati" | "inviati" | "da_verificare";
 
 // Errore di visibilità: l'operatore ha chiesto una casella non assegnata (fail closed → 403).
 export class ForbiddenCasella extends Error {
@@ -26,12 +26,13 @@ export class ForbiddenCasella extends Error {
 }
 
 // Colonna della dashboard. escalation domina (è il segnale "serve l'operatore"), poi lo stato
-// preventivo. Nessun preventivo ancora → "ricevute". (Colonna "inviati" arriva con T5.6.)
+// preventivo. Nessun preventivo ancora → "ricevute".
 export function deriveColonna(
   statoEmail: StatoEmail,
   statoPreventivo: StatoPreventivo | null,
 ): Colonna {
   if (statoEmail === "escalation") return "da_verificare";
+  if (statoPreventivo === "inviato") return "inviati";
   if (statoPreventivo === "approvato") return "approvati";
   if (statoPreventivo === "bozza") return "pronti";
   return "ricevute";

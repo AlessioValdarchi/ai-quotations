@@ -5,6 +5,7 @@ import { getDb } from "../../../lib/db";
 import { getEmailDetail, ForbiddenCasella } from "../../../lib/dashboard-data";
 import { approvaAction, eliminaAction } from "./actions";
 import { ModificaRighe } from "./ModificaRighe";
+import { InviaButton } from "./InviaButton";
 
 export default async function EmailDetailPage({
   params,
@@ -116,18 +117,28 @@ export default async function EmailDetailPage({
 
               {/* Azioni */}
               <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 16 }}>
-                <button className="btn" disabled title="Invio disponibile con T5.6">Invia</button>
-                {preventivo.stato !== "eliminato" ? (
-                  <form action={eliminaAction.bind(null, preventivo.id)}>
-                    <button className="btn btn-danger" type="submit">Elimina</button>
-                  </form>
-                ) : null}
-                <form action={approvaAction.bind(null, preventivo.id, email.id)}>
-                  <button className="btn btn-primary" type="submit" disabled={!approvabile}
-                    title={hasDaVerificare ? "Righe da verificare: non approvabile" : undefined}>
-                    Approva
-                  </button>
-                </form>
+                {preventivo.stato === "inviato" ? null : (
+                  <>
+                    <InviaButton
+                      preventivoId={preventivo.id}
+                      emailId={email.id}
+                      destinatario={email.mittente}
+                      disabled={preventivo.stato !== "approvato" || hasDaVerificare}
+                      disabledReason={hasDaVerificare ? "Righe da verificare: non inviabile" : "Solo un preventivo approvato è inviabile"}
+                    />
+                    {preventivo.stato !== "eliminato" ? (
+                      <form action={eliminaAction.bind(null, preventivo.id)}>
+                        <button className="btn btn-danger" type="submit">Elimina</button>
+                      </form>
+                    ) : null}
+                    <form action={approvaAction.bind(null, preventivo.id, email.id)}>
+                      <button className="btn btn-primary" type="submit" disabled={!approvabile}
+                        title={hasDaVerificare ? "Righe da verificare: non approvabile" : undefined}>
+                        Approva
+                      </button>
+                    </form>
+                  </>
+                )}
               </div>
             </>
           )}
@@ -146,11 +157,12 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-function StatoBadge({ stato }: { stato: "bozza" | "approvato" | "eliminato" }) {
+function StatoBadge({ stato }: { stato: "bozza" | "approvato" | "eliminato" | "inviato" }) {
   const map = {
     bozza: ["badge-amber", "Bozza"],
     approvato: ["badge-violet", "Approvato"],
     eliminato: ["badge-rose", "Eliminato"],
+    inviato: ["badge-green", "Inviato"],
   } as const;
   const [cls, label] = map[stato];
   return <span className={`badge ${cls}`}>{label}</span>;
