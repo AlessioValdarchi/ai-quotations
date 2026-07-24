@@ -1,34 +1,132 @@
+import Link from "next/link";
 import { auth, signOut } from "../auth";
+import { getDb } from "../lib/db";
+import { listVisibleCaselle, listQueue, type Colonna, type QueueItem } from "../lib/dashboard-data";
 
-export default async function Home() {
+const COLONNE: { key: Colonna; label: string }[] = [
+  { key: "ricevute", label: "Email ricevute" },
+  { key: "pronti", label: "Pronti per la revisione" },
+  { key: "approvati", label: "Approvati" },
+  { key: "da_verificare", label: "Da verificare" },
+];
+
+export default async function Dashboard({
+  searchParams,
+}: {
+  searchParams: Promise<{ casella?: string }>;
+}) {
   const session = await auth();
-  const user = session?.user;
+  const user = session!.user;
+  const db = getDb();
+  const { casella } = await searchParams;
+  const casellaId = casella ? Number(casella) : undefined;
+
+  const caselle = await listVisibleCaselle(db, user);
+  const queue = await listQueue(db, user, casellaId);
+
+  const kpi = {
+    ricevute: queue.length,
+    pronti: queue.filter((q) => q.colonna === "pronti").length,
+    approvati: queue.filter((q) => q.colonna === "approvati").length,
+    daVerificare: queue.filter((q) => q.colonna === "da_verificare").length,
+  };
+
   return (
-    <main style={{ padding: "2rem", fontFamily: "system-ui" }}>
-      <h1>AI Quotations Dashboard</h1>
-      {user ? (
-        <>
-          <p>
-            Accesso come <strong>{user.name}</strong> — ruolo{" "}
-            <strong>{user.ruolo}</strong>
+    <div style={{ maxWidth: 1100, margin: "0 auto", padding: "24px" }}>
+      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
+        <div>
+          <h1 style={{ fontSize: 28, fontWeight: 700 }}>Preventivi</h1>
+          <p style={{ color: "var(--text-muted)", marginTop: 2 }}>
+            {user.name} · {user.ruolo}
           </p>
+        </div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <button className="btn" disabled title="Disponibile con T5.5">Scansiona ora</button>
           {user.ruolo === "admin" ? (
-            <p>
-              <a href="/admin">Amministrazione</a>
-            </p>
+            <Link className="btn" href="/admin">Amministrazione</Link>
           ) : null}
-          <form
-            action={async () => {
-              "use server";
-              await signOut({ redirectTo: "/login" });
-            }}
-          >
-            <button type="submit">Esci</button>
+          <form action={async () => { "use server"; await signOut({ redirectTo: "/login" }); }}>
+            <button className="btn" type="submit">Esci</button>
           </form>
-        </>
+        </div>
+      </header>
+
+      {caselle.length === 0 ? (
+        <div className="card" style={{ padding: 32, textAlign: "center" }}>
+          <p style={{ color: "var(--text-muted)" }}>
+            Nessuna casella assegnata — chiedi a un amministratore.
+          </p>
+        </div>
       ) : (
-        <p>Non autenticato.</p>
+        <>
+          <nav style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+            <Link className="tab" href="/" aria-selected={casellaId === undefined}>Tutte le caselle</Link>
+            {caselle.map((c) => (
+              <Link key={c.id} className="tab" href={`/?casella=${c.id}`} aria-selected={casellaId === c.id}>
+                {c.nome}
+              </Link>
+            ))}
+          </nav>
+
+          <section style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, marginBottom: 20 }}>
+            <Kpi label="Email ricevute" value={kpi.ricevute} />
+            <Kpi label="Pronti per la revisione" value={kpi.pronti} />
+            <Kpi label="Approvati" value={kpi.approvati} />
+            <Kpi label="Da verificare" value={kpi.daVerificare} />
+          </section>
+
+          <section style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, alignItems: "start" }}>
+            {COLONNE.map((col) => (
+              <Column key={col.key} label={col.label} items={queue.filter((q) => q.colonna === col.key)} />
+            ))}
+          </section>
+        </>
       )}
-    </main>
+    </div>
+  );
+}
+
+function Kpi({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="card" style={{ padding: 16 }}>
+      <div style={{ fontSize: 30, fontWeight: 700, color: "var(--text-strong)" }}>{value}</div>
+      <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{label}</div>
+    </div>
+  );
+}
+
+function Column({ label, items }: { label: string; items: QueueItem[] }) {
+  return (
+    <div className="card" style={{ padding: 12 }}>
+      <h2 style={{ fontSize: 13, fontWeight: 600, color: "var(--text-muted)", marginBottom: 8 }}>
+        {label} <span style={{ color: "var(--text-strong)" }}>{items.length}</span>
+      </h2>
+      {items.length === 0 ? (
+        <p style={{ color: "var(--text-muted)", fontSize: 12, padding: "8px 4px" }}>Nessuna email qui.</p>
+      ) : (
+        <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
+          {items.map((it) => (
+            <li key={it.emailId}>
+              <Link
+                href={`/email/${it.emailId}`}
+                style={{
+                  display: "block", padding: 10, borderRadius: 10, border: "1px solid var(--border)",
+                  textDecoration: "none", color: "var(--text-body)", background: "var(--bg-subtle)",
+                }}
+              >
+                <div style={{ fontWeight: 600, color: "var(--text-strong)", fontSize: 13 }}>{it.mittente}</div>
+                <div style={{ fontSize: 12, color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {it.oggetto ?? "(nessun oggetto)"}
+                </div>
+                <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>
+                  {it.casellaNome}
+                  {it.totale ? ` · € ${it.totale}` : ""}
+                </div>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

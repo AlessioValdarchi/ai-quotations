@@ -115,6 +115,10 @@ a {
   background: var(--rose-bg);
   color: var(--rose-fg);
 }
+.badge-violet {
+  background: #eef0fe;
+  color: #6366f1;
+}
 
 .field {
   display: grid;
