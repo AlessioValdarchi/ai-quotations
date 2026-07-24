@@ -52,17 +52,29 @@ motivazione obbligatoria, audit). `validateSconto` (4 test).
   "da verificare" al posto del prezzo → audit_log registra l'approvazione.
 Test nuovi: 15 (7 dashboard-data, 4 validateSconto, 3 users, 1 schema).
 
-**Debiti aperti:**
-- **Modifica parziale**: solo qtà + sconto per riga. Sostituzione prodotto, aggiungi/rimuovi
-  righe, **rigenerazione PDF/bozza** al salvataggio (ui-spec §3.3) NON implementati (`ponytail:`).
-- **Elimina non rimuove la bozza dai Drafts** della casella (serve provider IMAP + decrypt) —
-  solo stato DB + audit (`ponytail:` nel codice, ui-spec §3.4).
-- **Nessuna vista Cestino/ripristino**: il soft delete funziona (escluso dalla coda) ma manca
-  la UI per rivedere/ripristinare gli eliminati.
+**Debiti CHIUSI in follow-up (stessa sessione, commit `1a67d12`+`3345718`):**
+- ✅ **Pipeline persiste `righe_preventivo`**: `processQuoteEmail` ora salva le righe (la
+  modifica funziona su email reali, non solo seed) + il riferimento bozza (`draft_uid`/
+  `draft_folder`, migrazione 0007) per ritrovare la bozza.
+- ✅ **Modifica completa**: `sostituisciProdotto` (ricerca catalogo `/api/catalogo`),
+  `aggiungiRiga`, `rimuoviRiga` — ricalcolo deterministico T3.3 + audit. UI `ModificaRighe`.
+- ✅ **Rigenerazione PDF + bozza su modifica** (`preventivo-draft.regenerateDraftFor`): PDF dai
+  valori in DB + sostituzione bozza nei Drafts; **rimozione bozza su elimina**
+  (`removeDraftFor` + `MailProvider.deleteDraft`). puppeteer/imapflow esternalizzati in Next.
+- ✅ **Cestino** (`/cestino`): lista eliminati + `ripristinaPreventivo` (eliminato→bozza) + audit.
+- ✅ **Email orfana #18** rimossa dal DB.
+- Verificato dal vivo: aggiungi/modifica/sostituisci/rimuovi ricalcolano il totale; rigen PDF
+  scrive il file (puppeteer ok); elimina→eliminato, ripristina→bozza; draft removal/replace
+  no-op sicuro senza `draft_uid`.
+
+**Debiti residui:**
+- **Validazione dal vivo del lifecycle bozza su mailbox reale** (sostituzione/rimozione della
+  bozza IMAP vera): il codice è completo e no-op sui dati seed (nessun `draft_uid`); la verifica
+  con una bozza reale richiede un giro pipeline su mailbox vera → con T5.6/T6.1.
+- Rigen bozza su modifica usa testo **deterministico** (no LLM): l'operatore perde la prosa
+  originale se rigenera (accettabile; ponytail).
 - Colonna "Inviati" mostra "Approvati" (stato `inviato` arriva con T5.6).
-- Email orfana #18 (residuo T4.3) compare in coda (dato reale). Preventivo demo 5 ora `approvato`
-  (dalla verifica browser).
-- Invia/Scansiona ora = placeholder disabilitati (T5.6/T5.5).
+- Invia/Scansiona ora = placeholder disabilitati (T5.6/T5.5). Preventivo demo 5 = `approvato`.
 
 ---
 
