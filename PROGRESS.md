@@ -5,12 +5,12 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task completato:** T5.1 — Auth + RBAC (Auth.js credenziali, ruoli admin/operatore/viewer,
-filtro visibilità centralizzato, guard admin server-side). Fase 5 avviata.
-**Prossimo task previsto:** T5.2 — Pannello caselle (SOLO admin): CRUD caselle, cifratura
-AES-256-GCM (chiude debiti T0.2/T1.4), colonne SMTP + `cartella_inviati`, "Testa connessione",
-matrice assegnazioni. diff 4 → Sonnet ext. thinking. Serve **Playwright MCP** da configurare in
-`.mcp.json`. Nota: T2.4/T2.5/T3.5/T1.2/T1.3 restano "innestabili dopo", fuori percorso critico.
+**Ultimo task completato:** T5.2 — Pannello caselle admin (CRUD, cifratura AES-256-GCM,
+"Testa connessione", matrice assegnazioni). Chiude i debiti cifratura T0.2/T1.4.
+**Prossimo task previsto:** T5.3 — Dashboard operativa (coda preventivi per casella, preview
+email+PDF, azioni Approva/Modifica/Elimina, coda escalation). diff 3 → Sonnet. Playwright MCP +
+skill frontend. ⚠️ **DEVE instradare OGNI query email/preventivi via `casellaScopeFilter`**
+(punto di enforcement RBAC di T5.1). Nota: T2.4/T2.5/T3.5/T1.2/T1.3 restano "innestabili dopo".
 
 T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come da piano
 ("con T1.1 (IMAP) copri Gmail e quasi tutti i provider per la demo").
@@ -18,6 +18,59 @@ T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come d
 ---
 
 ## Log task
+
+### ✅ T5.2 — Pannello gestione caselle (admin) — 2026-07-24
+Sviluppato in Opus (tuo override; il piano suggeriva Sonnet ext.), TDD stretto. **205/205 test**,
+`next build` verde (13 route), verifiche dal vivo su server e DB reali.
+
+**Cifratura (chiude debiti T0.2 + T1.4)** — `packages/shared/src/crypto/credentials.ts` (export
+`./crypto`): AES-256-GCM con `node:crypto`, chiave da `CREDENTIALS_ENCRYPTION_KEY` (32B base64),
+formato `v1:iv:tag:cipher`, GCM fail-loud su manomissione/chiave errata. `apps/worker/decrypt-
+credentials.ts` ora decifra davvero (era identity placeholder); `dev-wire-test-casella` cifra la
+password. **Provato dal vivo**: casella salvata → `credenziali_cifrate` = `v1:…` nel DB, zero
+plaintext, decrypt round-trip (lettura+invio).
+
+**Schema** (migrazione `0005`): `caselle_email` +8 colonne — `cartella_inviati`, `smtp_host/port/
+secure/user`, `credenziali_invio_cifrate`, `ultimo_errore`, `ultimo_poll_at`. Stato Attiva/Sospesa/
+Errore **derivato** (no enum nuovo). `smtp_user` visibile (come host/port), password nel campo cifrato.
+
+**Service caselle** (`packages/shared/src/caselle/`, export `./caselle`): `service.ts` (CRUD +
+builder puri: **cifra-in-create, mantieni-su-update-se-credenziale-vuota, strip-cred-in-view**,
+stato derivato), `test-connection.ts` (lettura IMAP `imapflow` + invio SMTP `nodemailer.verify()`;
+fallisce **esplicito** se mancano i param SMTP; Gmail/Graph → "non supportato", T1.2/T1.3),
+`assignments.ts` (matrice utenti↔caselle, effetto immediato — l'RBAC rilegge live).
+
+**Web**: `lib/admin-route.ts` wrapper (requireAdmin→403, ZodError→400); route `/api/admin/caselle
+[/id][/test-connection]`, `/utenti`, `/assegnazioni`; `/admin` protetta server-side (redirect
+non-admin) con UI (tab Caselle: lista+badge stato, form add/edit, "Testa connessione", credenziali
+mascherate `•••`+"Sostituisci"; tab Utenti: matrice checkbox). `globals.css` = token ui-spec §1.
+`.mcp.json`: Playwright MCP aggiunto. `CREDENTIALS_ENCRYPTION_KEY` in compose/.env.
+
+**Criterio piano** → verificato **E2E dal vivo via HTTP** (sessioni Auth.js reali, server dev):
+admin login ✓, crea casella `201` ✓, assegna operatore `200` con **assegnazione presente subito** ✓,
+operatore `GET /api/admin/caselle`→**403** ✓, `GET /admin`→**307 redirect** ✓, credenziali **assenti**
+dalla lista API ✓. "Testa connessione fallisce esplicito senza param SMTP" ✓ (test). Test Vitest
+nuovi: **30** (7 crypto, 1 schema, 10 service, 5 test-connection, 2 assignments, 5 adminRoute).
+
+**Decisioni prese:** +1 colonna oltre le 7 annunciate (`smtp_user`); logica in `shared/caselle`
+(route web thin, niente nuove dep in web); scrypt/AES stdlib (no dep nativa); route admin via
+wrapper unico. Note review utente: approvato.
+
+**Debiti aperti:**
+- **Playwright MCP non ha registrato i tool** in sessione (download browser di `@playwright/mcp`
+  in corso/fallito) — E2E fatto via HTTP reale invece che clic-by-clic nel browser.
+- **"Testa connessione" verde su mailbox reale** non eseguito (serve IMAP+SMTP funzionanti dal form;
+  lettura Gmail disponibile, per SMTP servono `smtp.gmail.com:465` + App Password).
+- **Operatore che "vede" la casella in una schermata** = dashboard T5.3 (non esiste ancora); ora
+  provato solo a livello RBAC (assegnazione immediata).
+- "Testa connessione" su casella già salvata richiede ri-digitare le credenziali (endpoint prende
+  plaintext dal form, non decifra per-id). Caso "prima del salvataggio" pienamente coperto.
+- `/admin` server page importa il barrel `caselle` → trascina imapflow/nodemailer nel bundle server
+  (Node runtime, ok; lieve bloat).
+- **Chiavi `CREDENTIALS_ENCRYPTION_KEY` + `AUTH_SECRET` ora nel `.env`** (gitignored) e casella dev
+  "Preventivi Macchine" ri-wired con credenziali cifrate.
+
+---
 
 ### ✅ T5.1 — Auth + RBAC — 2026-07-24
 Prima fetta di Fase 5. Sviluppato in Opus (task di design, un errore di visibilità qui è un data
