@@ -5,12 +5,12 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task completato:** T5.3 — Dashboard operativa (coda per casella, dettaglio email+
-preventivo, Approva/Modifica/Elimina, CRUD utenti nel pannello admin). Enforcement RBAC via
-`casellaScopeFilter` su ogni query di vista.
+**Ultimo task completato:** T5.5 — Scheduler polling (anticipato prima di T5.6, tua scelta):
+lock anti-overlap, "Scansiona ora", isolamento errore a 2 livelli, cap corpo pre-LLM,
+`ultimo_poll_at`/`ultimo_errore` → badge Attiva/Sospesa/Errore. Verificato dal vivo (browser).
 **Prossimo task previsto:** T5.6 — Invio del preventivo dalla dashboard (diff 4 → Sonnet ext.,
-"merita design prima del codice", unica azione irreversibile). In alternativa anticipabile T5.5
-(polling + "Scansiona ora"). Nota: T2.4/T2.5/T3.5/T1.2/T1.3 restano "innestabili dopo".
+"merita design prima del codice", unica azione irreversibile). Nota: T2.4/T2.5/T3.5/T1.2/T1.3
+restano "innestabili dopo".
 
 T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come da piano
 ("con T1.1 (IMAP) copri Gmail e quasi tutti i provider per la demo").
@@ -18,6 +18,64 @@ T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come d
 ---
 
 ## Log task
+
+### ✅ T5.5 — Scheduler polling + controllo da interfaccia — 2026-07-24
+Anticipato prima di T5.6 (tua scelta). Sviluppato in Opus (tuo override; il piano dava Sonnet
+per diff 3), TDD stretto. **239/239 test** (14 nuovi), `next build` verde (14 route), typecheck
+worker OK. **Verificato dal vivo end-to-end nel browser** (Playwright, server dev locali).
+
+**Cosa esisteva già (riusato, non ricostruito):** isolamento errore per-casella liv.1 (T1.4),
+sospensione per-casella (`attiva` + checkbox admin T5.2), stato Attiva/Sospesa/Errore **derivato**
+(T5.2), colonne `ultimo_errore`/`ultimo_poll_at` (esistevano, mai scritte), loop `setInterval`.
+
+**Nuovo (il delta T5.5):**
+- **Lock globale anti-overlap** (`apps/worker/src/scan-runner.ts`, `createScanRunner().runIfIdle`):
+  un solo giro alla volta nel processo worker; giro schedulato e "Scansiona ora" condividono il
+  lock. `ponytail:` monoprocesso, advisory lock Postgres se il worker va in più repliche.
+- **Isolamento errore liv.2 per-messaggio** (`mail-poller.ts`): try/catch attorno al corpo del
+  loop → un messaggio malformato (es. HTML 30KB→413) viene loggato, marcato `\Seen` (niente
+  riprocessamento infinito) e si passa al successivo. **Chiude l'incidente reale T4.3.**
+- **Cap lunghezza corpo pre-LLM** (`capEmailBody`, default `MAX_EMAIL_BODY_CHARS=20000`): taglia
+  il corpo prima di classify/extract. **Chiude il debito T2.2/T4.3.**
+- **Timeout per-casella** (`withTimeout` in `packages/shared/src/retry.ts`, default 120s).
+- **`recordPollResult`** (`mail-poller-db.ts`): scrive `ultimo_poll_at` sempre, `ultimo_errore`
+  su fallimento (null azzera) → alimenta il badge stato del pannello admin.
+- **`POLLING_ENABLED`** (gate SOLO il loop automatico, non `/scan`) + rinomino
+  `POLL_INTERVAL_MS`→`POLLING_INTERVAL_MINUTES` (default 5). `.env.example`+compose.
+- **"Scansiona ora"**: endpoint worker `POST /scan` (usa lo stesso lock) + server action web che
+  lo chiama e revalida. Nuovo `WORKER_INTERNAL_URL`. **Decisione architetturale**: il trigger passa
+  dal worker via HTTP (rete interna), NON esegue la pipeline in-process nel web → il lock vive in
+  un solo processo, zero duplicazione, nessun lock cross-processo.
+- Compose worker: aggiunto il blocco chiavi LLM (il worker esegue la pipeline; mancavano).
+
+**Criterio piano** → ✅ **verificato dal vivo** (Playwright su web dev + worker locale + Postgres):
+- **"Scansiona ora" web→worker**: click nel browser → `ultimo_poll_at` di tutte le caselle avanza
+  (server action raggiunge il worker, giro eseguito, DB scritto).
+- **Casella sospesa dall'admin saltata**: sospesa "Ricambi" dal pannello (checkbox Attiva) → al
+  giro successivo il suo `ultimo_poll_at` resta **congelato** mentre le altre avanzano, senza
+  riavviare il worker (`getActiveCaselle` rilegge il DB per giro). Ripristinata a fine test.
+- **Isolamento liv.1 dal vivo**: casella 1 (Gmail reale) processata OK mentre caselle 2/3
+  (host mancante) marcate "Errore" col messaggio esatto — nessuna blocca le altre; il pannello
+  admin mostra i badge Attiva/Errore + "Ultimo controllo".
+- **Giro schedulato automatico**: worker con `POLLING_ENABLED=true`, `POLLING_INTERVAL_MINUTES=1`
+  → giro al boot + tick automatico dopo ~60s (`21:12:17`→`21:13:19`), senza `/scan` manuale.
+- **Isolamento liv.2 + cap 413**: coperti da test automatici (mail-poller).
+
+**Decisioni prese:** trigger via HTTP `/scan` (non pipeline in-process nel web); `POLLING_ENABLED`
+spegne solo il loop automatico (Scansiona ora funziona anche a loop off — utile in dev senza
+bruciare quota); poison message → `\Seen` su qualunque errore per-messaggio (`ponytail:` trade-off
+transiente/poison annotato).
+
+**Debiti aperti:**
+- **Container compose = build vecchio (pre-T5.5)**: per demo E2E in-container serve
+  `docker compose up --build`. La verifica dal vivo è stata fatta su server dev locali (stesso codice).
+- **`/scan` blocca fino a fine giro** (`ponytail:` ok alla scala demo; 202+async se i giri si allungano).
+- **Timeout per-casella non annulla la socket IMAP** sottostante (`ponytail:` su `withTimeout`).
+- Colonna "Inviati" ancora "Approvati" (stato `inviato` arriva con T5.6).
+- **Postgres si ferma tra sessioni** (già noto T3.1): durante il test il container è uscito e va
+  riavviato (`docker start ai-quotations-postgres`) — succede a inizio sessione.
+
+---
 
 ### ✅ T5.3 — Dashboard operativa — 2026-07-24
 Sviluppato in Opus (tuo override), TDD stretto. **220/220 test**, `next build` verde (14 route),
