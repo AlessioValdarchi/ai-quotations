@@ -5,11 +5,12 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task completato:** T4.3 — Scrittura bozza (testo+PDF) nei Drafts reali (Fase 4 completa,
-demo minima presentabile raggiunta: email vera → bozza nei Drafts)
-**Prossimo task previsto:** T5.1 — Auth + RBAC (diff 4 → Sonnet con extended thinking, serve
-Context7 per Auth.js + Postgres MCP). Nota: T2.4/T2.5 (foto ricambio, altre lingue) restano
-"innestabili dopo", fuori dal percorso critico del piano.
+**Ultimo task completato:** T5.1 — Auth + RBAC (Auth.js credenziali, ruoli admin/operatore/viewer,
+filtro visibilità centralizzato, guard admin server-side). Fase 5 avviata.
+**Prossimo task previsto:** T5.2 — Pannello caselle (SOLO admin): CRUD caselle, cifratura
+AES-256-GCM (chiude debiti T0.2/T1.4), colonne SMTP + `cartella_inviati`, "Testa connessione",
+matrice assegnazioni. diff 4 → Sonnet ext. thinking. Serve **Playwright MCP** da configurare in
+`.mcp.json`. Nota: T2.4/T2.5/T3.5/T1.2/T1.3 restano "innestabili dopo", fuori percorso critico.
 
 T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come da piano
 ("con T1.1 (IMAP) copri Gmail e quasi tutti i provider per la demo").
@@ -17,6 +18,64 @@ T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come d
 ---
 
 ## Log task
+
+### ✅ T5.1 — Auth + RBAC — 2026-07-24
+Prima fetta di Fase 5. Sviluppato in Opus (task di design, un errore di visibilità qui è un data
+leak tra dipendenti), TDD stretto (ogni test visto fallire prima del codice).
+
+**Schema** (`packages/shared/src/db/schema.ts`, migrazione `0004_famous_golden_guardian.sql`):
+`ruolo_utente` + valore `viewer` (predisposto, NON esposto in UI — decisione ui-spec §2.4, aggiungere
+un enum dopo costa una migrazione, ora una riga); `utenti.password_hash text` nullable (gli utenti
+T0.3 non ne avevano uno → assenza = login rifiutato, fail closed).
+
+**Auth foundation condivisa** (`packages/shared/src/auth/password.ts`, export `./auth`): hash/verify
+con **scrypt di `node:crypto`** (stdlib, memory-hard) invece di bcrypt/argon2 — nessuna dipendenza
+nativa da compilare (vincoli build pnpm/Windows). Formato `scrypt$<salt>$<hash>`, `timingSafeEqual`,
+stored malformato → false. Unica implementazione usata da seed E da authorize di Auth.js.
+Seed (`seed.ts`/`seed-data.ts`) hasha le password demo (`admin-demo`/`operatore-demo`, account
+*-test.it); script dev `db:dev-set-passwords` per il DB già popolato (idempotente, solo dove NULL).
+
+**Auth.js v5** (apps/web, `next-auth@5.0.0-beta.32`): Credentials provider + **sessioni JWT** (zero
+tabelle adapter). Split edge/node: `auth.config.ts` edge-safe (callback authorized/jwt/session,
+providers `[]`) usato dal `middleware.ts` per l'enforcement sessione centrale; `auth.ts` node col
+provider reale che legge dal DB via `authenticateUser`. Augmentation tipi (id numerico + ruolo su
+Session/User/JWT). Login page + home autenticata. Modulo di invio NON presente (regola d'oro 2).
+
+**RBAC centralizzato** (`apps/web/src/lib/rbac.ts`, in web perché è concern UI/API — il worker
+cicla tutte le caselle senza sessione): `visibleCasellaIds` (admin → null = tutte; operatore/viewer
+→ solo assegnate via `assegnazioni_caselle`) + **`casellaScopeFilter`**, UNICO punto che inietta
+`casella_id IN (...)`. admin → undefined (nessuna restrizione); **lista vuota → `sql\`false\``
+(fail closed): un operatore senza caselle non vede NULLA, mai tutto**. `requireAdmin`/`isAdmin`
+guard server-side. Route `/api/admin/ping` di riferimento (fissa il pattern per T5.2).
+
+**Criterio piano:** "operatore con 1 casella non vede dati di altre caselle" + "API admin da
+operatore → 403" → ✅ a livello di helper e route (10 test rbac + 4 test route: 200 admin, 403
+operatore/viewer/anon). ⚠️ "in NESSUNA vista" provato su helper+dati (operatore assegnato solo a
+"Preventivi Macchine", verificato dal vivo in DB); nessuna vista operativa esiste ancora (T5.3) —
+**l'enforcement end-to-end dipende dal fatto che ogni query di T5.3 passi da `casellaScopeFilter`**.
+Test Vitest: **32 nuovi** (4 password, 4 authenticate, 10 rbac, 4 route admin, +1 schema, +
+seed invariato). Totale monorepo **175/175**. `next build` verde (tipi validati end-to-end).
+Migrazione applicata al DB reale + login demo funzionante.
+
+**Fix di integrazione web↔shared** (necessari da quando web importa il sorgente `.ts` di shared):
+`next.config.ts` `extensionAlias` `.js`→`.ts` (webpack); `web/tsconfig.json` `moduleResolution:
+bundler` + `declaration:false` (web è un'app, non una lib — evita i controlli di portabilità sui
+tipi inferiti di next-auth). `docker-compose.yml`/`.env.example`: `AUTH_SECRET` + `AUTH_TRUST_HOST`.
+
+**Decisioni prese:** viewer ora (ui-spec §2.4); JWT senza adapter; RBAC in apps/web; scrypt stdlib;
+route admin di riferimento minima (nessuna API admin esiste finché T5.2). Note review utente:
+approvato.
+
+**Debiti aperti:**
+- **T5.3 DEVE instradare OGNI query email/preventivi via `casellaScopeFilter`** — vero punto di
+  enforcement, l'anello che il piano teme venga dimenticato (rischio #2). Helper pronto, disciplina
+  a T5.3.
+- Warning Edge Runtime (`jose` CompressionStream) dal middleware next-auth: benigno, build passa
+  (noto con v5).
+- Flusso HTTP di login non in un test automatico (servirebbe server vivo) — coperto da build+unit+smoke manuale.
+- `next-auth@5.0.0-beta.32` pre-1.0: API può muoversi prima dello stable.
+
+---
 
 ### ✅ T4.3 — Scrittura bozza (testo+PDF) nei Drafts reali — 2026-07-23
 `packages/shared/src/pipeline/generate-quote.ts`: `processQuoteEmail()`, prima integrazione
