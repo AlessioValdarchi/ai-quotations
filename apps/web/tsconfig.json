@@ -6,6 +6,15 @@
       "DOM",
       "DOM.Iterable"
     ],
+    // web è bundlata da Next (webpack/turbopack), non risolta come ESM Node: override della
+    // moduleResolution NodeNext della base con "bundler" (default Next per App Router), così
+    // gli import relativi senza estensione sono validi. Vale solo per apps/web.
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    // web è un'app (noEmit), non una libreria: niente emissione .d.ts, così non scattano i
+    // controlli di "portabilità" sui tipi inferiti da next-auth (che referenziano path interni).
+    "declaration": false,
+    "declarationMap": false,
     "jsx": "preserve",
     "incremental": true,
     "plugins": [
