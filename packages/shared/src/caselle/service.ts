@@ -1,0 +1,163 @@
+import { z } from "zod";
+import { eq } from "drizzle-orm";
+import type { Db } from "../db/client.js";
+import { caselleEmail } from "../db/schema.js";
+import { encryptCredential } from "../crypto/credentials.js";
+
+// Input dal form admin. Credenziali in chiaro qui (arrivano dal form), cifrate prima di
+// toccare il DB. In update sono opzionali: vuoto/assente = "mantieni l'esistente".
+const baseFields = {
+  nome: z.string().min(1),
+  provider: z.enum(["imap", "gmail", "microsoft"]),
+  indirizzo: z.string().email(),
+  host: z.string().min(1).nullish(),
+  port: z.number().int().positive().nullish(),
+  secure: z.boolean().default(true),
+  cartella: z.string().min(1).default("INBOX"),
+  cartellaDrafts: z.string().min(1).default("Drafts"),
+  cartellaInviati: z.string().min(1).default("Sent"),
+  lookbackDays: z.number().int().min(0).default(2),
+  whitelistMittenti: z.array(z.string()).default([]),
+  smtpHost: z.string().min(1).nullish(),
+  smtpPort: z.number().int().positive().nullish(),
+  smtpSecure: z.boolean().default(true),
+  smtpUser: z.string().min(1).nullish(),
+  attiva: z.boolean().default(true),
+  credenzialeInvio: z.string().nullish(),
+};
+
+export const CasellaCreateSchema = z.object({
+  ...baseFields,
+  credenzialeLettura: z.string().min(1),
+});
+
+// Update: tutto opzionale (PATCH). credenzialeLettura opzionale (vuoto = mantieni).
+export const CasellaUpdateSchema = z.object({
+  ...baseFields,
+  credenzialeLettura: z.string().nullish(),
+}).partial();
+
+export type CasellaCreate = z.infer<typeof CasellaCreateSchema>;
+export type CasellaUpdate = z.infer<typeof CasellaUpdateSchema>;
+
+type CasellaRow = typeof caselleEmail.$inferSelect;
+
+export type CasellaStato = "attiva" | "sospesa" | "errore";
+
+export type CasellaAdminView = {
+  id: number;
+  nome: string;
+  provider: CasellaRow["provider"];
+  indirizzo: string;
+  host: string | null;
+  port: number | null;
+  secure: boolean;
+  cartella: string;
+  cartellaDrafts: string;
+  cartellaInviati: string;
+  lookbackDays: number;
+  whitelistMittenti: string[];
+  smtpHost: string | null;
+  smtpPort: number | null;
+  smtpSecure: boolean;
+  smtpUser: string | null;
+  haCredenzialiInvio: boolean;
+  attiva: boolean;
+  stato: CasellaStato;
+  ultimoErrore: string | null;
+  ultimoPollAt: Date | null;
+};
+
+// Campi scalari (non-credenziali) presenti nell'input → valori DB. Usato da insert e update.
+type ScalarInput = Partial<Omit<CasellaCreate, "credenzialeLettura" | "credenzialeInvio">>;
+function scalarValues(input: ScalarInput): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const keys = [
+    "nome", "provider", "indirizzo", "host", "port", "secure", "cartella",
+    "cartellaDrafts", "cartellaInviati", "lookbackDays", "whitelistMittenti",
+    "smtpHost", "smtpPort", "smtpSecure", "smtpUser", "attiva",
+  ] as const;
+  for (const k of keys) {
+    if (input[k] !== undefined) out[k] = input[k];
+  }
+  return out;
+}
+
+export function buildCasellaInsertValues(input: CasellaCreate) {
+  return {
+    ...scalarValues(input),
+    credenzialiCifrate: encryptCredential(input.credenzialeLettura),
+    credenzialiInvioCifrate: input.credenzialeInvio
+      ? encryptCredential(input.credenzialeInvio)
+      : null,
+  } as typeof caselleEmail.$inferInsert;
+}
+
+// Colonne credenziali incluse SOLO se è arrivata una nuova credenziale non vuota: assente/vuota
+// = non toccare la colonna, l'esistente resta (regola d'oro 4: mai riscriverla in chiaro/vuota).
+export function buildCasellaUpdateValues(input: CasellaUpdate): Record<string, unknown> {
+  const out = scalarValues(input);
+  if (input.credenzialeLettura) {
+    out.credenzialiCifrate = encryptCredential(input.credenzialeLettura);
+  }
+  if (input.credenzialeInvio) {
+    out.credenzialiInvioCifrate = encryptCredential(input.credenzialeInvio);
+  }
+  return out;
+}
+
+export function toCasellaAdminView(row: CasellaRow): CasellaAdminView {
+  const stato: CasellaStato = !row.attiva
+    ? "sospesa"
+    : row.ultimoErrore
+      ? "errore"
+      : "attiva";
+  return {
+    id: row.id,
+    nome: row.nome,
+    provider: row.provider,
+    indirizzo: row.indirizzo,
+    host: row.host,
+    port: row.port,
+    secure: row.secure,
+    cartella: row.cartella,
+    cartellaDrafts: row.cartellaDrafts,
+    cartellaInviati: row.cartellaInviati,
+    lookbackDays: row.lookbackDays,
+    whitelistMittenti: row.whitelistMittenti,
+    smtpHost: row.smtpHost,
+    smtpPort: row.smtpPort,
+    smtpSecure: row.smtpSecure,
+    smtpUser: row.smtpUser,
+    haCredenzialiInvio: row.credenzialiInvioCifrate != null,
+    attiva: row.attiva,
+    stato,
+    ultimoErrore: row.ultimoErrore,
+    ultimoPollAt: row.ultimoPollAt,
+  };
+}
+
+export async function listCaselleForAdmin(db: Db): Promise<CasellaAdminView[]> {
+  const rows = await db.select().from(caselleEmail).orderBy(caselleEmail.nome);
+  return rows.map(toCasellaAdminView);
+}
+
+export async function createCasella(db: Db, input: unknown): Promise<number> {
+  const parsed = CasellaCreateSchema.parse(input);
+  const [row] = await db
+    .insert(caselleEmail)
+    .values(buildCasellaInsertValues(parsed))
+    .returning({ id: caselleEmail.id });
+  return row.id;
+}
+
+export async function updateCasella(db: Db, id: number, input: unknown): Promise<void> {
+  const parsed = CasellaUpdateSchema.parse(input);
+  const values = buildCasellaUpdateValues(parsed);
+  if (Object.keys(values).length === 0) return;
+  await db.update(caselleEmail).set(values).where(eq(caselleEmail.id, id));
+}
+
+export async function deleteCasella(db: Db, id: number): Promise<void> {
+  await db.delete(caselleEmail).where(eq(caselleEmail.id, id));
+}

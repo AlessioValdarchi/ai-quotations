@@ -1,0 +1,108 @@
+import { describe, it, expect, beforeAll } from "vitest";
+import { decryptCredential } from "../crypto/credentials.js";
+import {
+  CasellaCreateSchema,
+  CasellaUpdateSchema,
+  buildCasellaInsertValues,
+  buildCasellaUpdateValues,
+  toCasellaAdminView,
+} from "./service.js";
+
+beforeAll(() => {
+  process.env.CREDENTIALS_ENCRYPTION_KEY ??= Buffer.alloc(32, 9).toString("base64");
+});
+
+const validCreate = {
+  nome: "Preventivi",
+  provider: "imap" as const,
+  indirizzo: "preventivi@x.it",
+  host: "imap.x.it",
+  port: 993,
+  credenzialeLettura: "imap-pw",
+};
+
+describe("CasellaCreateSchema", () => {
+  it("requires a read credential on create", () => {
+    expect(() => CasellaCreateSchema.parse({ ...validCreate, credenzialeLettura: "" })).toThrow();
+    expect(() => CasellaCreateSchema.parse({ nome: "x", provider: "imap", indirizzo: "a@b.it" })).toThrow();
+  });
+
+  it("applies defaults (cartella, lookback, secure, attiva)", () => {
+    const p = CasellaCreateSchema.parse(validCreate);
+    expect(p.cartella).toBe("INBOX");
+    expect(p.cartellaInviati).toBe("Sent");
+    expect(p.lookbackDays).toBe(2);
+    expect(p.secure).toBe(true);
+    expect(p.attiva).toBe(true);
+  });
+});
+
+describe("buildCasellaInsertValues (encrypt on create)", () => {
+  it("encrypts the read credential (v1, decryptable, no plaintext)", () => {
+    const v = buildCasellaInsertValues(CasellaCreateSchema.parse(validCreate));
+    expect(v.credenzialiCifrate.startsWith("v1:")).toBe(true);
+    expect(v.credenzialiCifrate).not.toContain("imap-pw");
+    expect(decryptCredential(v.credenzialiCifrate)).toBe("imap-pw");
+  });
+
+  it("leaves send credential null when absent, encrypts it when present", () => {
+    const without = buildCasellaInsertValues(CasellaCreateSchema.parse(validCreate));
+    expect(without.credenzialiInvioCifrate).toBeNull();
+
+    const withSend = buildCasellaInsertValues(
+      CasellaCreateSchema.parse({ ...validCreate, credenzialeInvio: "smtp-pw" }),
+    );
+    expect(decryptCredential(withSend.credenzialiInvioCifrate!)).toBe("smtp-pw");
+  });
+});
+
+describe("buildCasellaUpdateValues (keep-existing on empty credential)", () => {
+  it("omits credential columns entirely when not provided (keeps existing)", () => {
+    const v = buildCasellaUpdateValues(CasellaUpdateSchema.parse({ nome: "Nuovo nome" }));
+    expect(v).not.toHaveProperty("credenzialiCifrate");
+    expect(v).not.toHaveProperty("credenzialiInvioCifrate");
+    expect(v.nome).toBe("Nuovo nome");
+  });
+
+  it("omits credential column when provided as empty string", () => {
+    const v = buildCasellaUpdateValues(CasellaUpdateSchema.parse({ credenzialeLettura: "" }));
+    expect(v).not.toHaveProperty("credenzialiCifrate");
+  });
+
+  it("re-encrypts the credential when a new one is provided", () => {
+    const v = buildCasellaUpdateValues(CasellaUpdateSchema.parse({ credenzialeLettura: "new-pw" }));
+    expect(decryptCredential(v.credenzialiCifrate as string)).toBe("new-pw");
+  });
+});
+
+describe("toCasellaAdminView (never leaks credentials)", () => {
+  const baseRow = {
+    id: 1, nome: "C", provider: "imap", indirizzo: "a@b.it",
+    host: "h", port: 993, secure: true,
+    credenzialiCifrate: "v1:aa:bb:cc", cartella: "INBOX",
+    cartellaDrafts: "Drafts", cartellaInviati: "Sent",
+    smtpHost: null, smtpPort: null, smtpSecure: true, smtpUser: null,
+    credenzialiInvioCifrate: null as string | null,
+    lookbackDays: 2, whitelistMittenti: [], attiva: true,
+    ultimoErrore: null as string | null, ultimoPollAt: null as Date | null,
+    createdAt: new Date(),
+  };
+
+  it("strips both encrypted credential fields", () => {
+    const view = toCasellaAdminView(baseRow) as Record<string, unknown>;
+    expect(view).not.toHaveProperty("credenzialiCifrate");
+    expect(view).not.toHaveProperty("credenzialiInvioCifrate");
+  });
+
+  it("exposes haCredenzialiInvio without the value", () => {
+    expect(toCasellaAdminView(baseRow).haCredenzialiInvio).toBe(false);
+    expect(toCasellaAdminView({ ...baseRow, credenzialiInvioCifrate: "v1:x:y:z" }).haCredenzialiInvio).toBe(true);
+  });
+
+  it("derives stato: attiva / sospesa (attiva=false) / errore, sospesa wins over errore", () => {
+    expect(toCasellaAdminView(baseRow).stato).toBe("attiva");
+    expect(toCasellaAdminView({ ...baseRow, ultimoErrore: "auth failed" }).stato).toBe("errore");
+    expect(toCasellaAdminView({ ...baseRow, attiva: false }).stato).toBe("sospesa");
+    expect(toCasellaAdminView({ ...baseRow, attiva: false, ultimoErrore: "x" }).stato).toBe("sospesa");
+  });
+});
