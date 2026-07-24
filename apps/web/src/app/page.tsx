@@ -42,6 +42,7 @@ export default async function Dashboard({
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <button className="btn" disabled title="Disponibile con T5.5">Scansiona ora</button>
+          <Link className="btn" href="/cestino">Cestino</Link>
           {user.ruolo === "admin" ? (
             <Link className="btn" href="/admin">Amministrazione</Link>
           ) : null}

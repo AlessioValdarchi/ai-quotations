@@ -130,6 +130,31 @@ export async function listQueue(
   }));
 }
 
+// Cestino (ui-spec §3.4): preventivi soft-deleted, ripristinabili. Filtrato RBAC come la coda.
+export async function listCestino(
+  db: Db,
+  user: SessionUser,
+): Promise<
+  { preventivoId: number; casellaNome: string; mittente: string; oggetto: string | null; emailId: number; totale: string | null }[]
+> {
+  const visible = await visibleCasellaIds(db, user);
+  const scope = casellaScopeFilter(visible, emailRicevute.casellaId);
+  return db
+    .select({
+      preventivoId: preventiviGenerati.id,
+      emailId: emailRicevute.id,
+      casellaNome: caselleEmail.nome,
+      mittente: emailRicevute.mittente,
+      oggetto: emailRicevute.oggetto,
+      totale: preventiviGenerati.totale,
+    })
+    .from(preventiviGenerati)
+    .innerJoin(emailRicevute, eq(preventiviGenerati.emailId, emailRicevute.id))
+    .innerJoin(caselleEmail, eq(emailRicevute.casellaId, caselleEmail.id))
+    .where(and(scope, eq(preventiviGenerati.stato, "eliminato")))
+    .orderBy(desc(preventiviGenerati.createdAt));
+}
+
 export type EmailDetail = Awaited<ReturnType<typeof getEmailDetail>>;
 
 // Dettaglio email+preventivo con guard RBAC: se la casella non è visibile → ForbiddenCasella.

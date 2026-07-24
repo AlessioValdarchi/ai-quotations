@@ -3,7 +3,8 @@ import Link from "next/link";
 import { auth } from "../../../auth";
 import { getDb } from "../../../lib/db";
 import { getEmailDetail, ForbiddenCasella } from "../../../lib/dashboard-data";
-import { approvaAction, eliminaAction, modificaRigaAction } from "./actions";
+import { approvaAction, eliminaAction } from "./actions";
+import { ModificaRighe } from "./ModificaRighe";
 
 export default async function EmailDetailPage({
   params,
@@ -99,19 +100,17 @@ export default async function EmailDetailPage({
               {preventivo.stato === "bozza" ? (
                 <details style={{ marginTop: 12 }}>
                   <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 14 }}>Modifica righe</summary>
-                  <div style={{ display: "grid", gap: 10, marginTop: 10 }}>
-                    {righe.filter((r) => !r.daVerificare && r.prodottoId).map((r) => (
-                      <form key={r.id} action={modificaRigaAction} style={{ display: "grid", gridTemplateColumns: "1fr auto auto auto auto", gap: 6, alignItems: "end" }}>
-                        <input type="hidden" name="rigaId" value={r.id} />
-                        <input type="hidden" name="emailId" value={email.id} />
-                        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{r.descrizione}</div>
-                        <label className="field">Qtà<input name="quantita" defaultValue={r.quantita} inputMode="numeric" style={{ width: 60 }} /></label>
-                        <label className="field">Sconto %<input name="sconto" defaultValue={r.scontoPercentuale} inputMode="numeric" style={{ width: 60 }} /></label>
-                        <label className="field">Motivazione<input name="motivazione" placeholder="se sconto > 0" style={{ width: 140 }} /></label>
-                        <button className="btn" type="submit">Ricalcola</button>
-                      </form>
-                    ))}
-                  </div>
+                  <ModificaRighe
+                    preventivoId={preventivo.id}
+                    emailId={email.id}
+                    righe={righe.map((r) => ({
+                      id: r.id,
+                      descrizione: r.descrizione,
+                      quantita: r.quantita,
+                      scontoPercentuale: r.scontoPercentuale,
+                      daVerificare: r.daVerificare,
+                    }))}
+                  />
                 </details>
               ) : null}
 

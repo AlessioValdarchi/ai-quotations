@@ -106,6 +106,20 @@ export async function eliminaPreventivo(
   await audit(db, user, preventivoId, "eliminato");
 }
 
+// Ripristino dal Cestino: eliminato → bozza (ui-spec §3.4).
+export async function ripristinaPreventivo(
+  db: Db,
+  user: SessionUser,
+  preventivoId: number,
+): Promise<void> {
+  await assertPreventivoVisibile(db, user, preventivoId);
+  await db
+    .update(preventiviGenerati)
+    .set({ stato: "bozza" })
+    .where(eq(preventiviGenerati.id, preventivoId));
+  await audit(db, user, preventivoId, "ripristinato");
+}
+
 async function recomputeTotale(db: Db, preventivoId: number): Promise<void> {
   const righe = await db
     .select({ imponibile: righePreventivo.imponibile })
@@ -181,4 +195,95 @@ export async function updateRiga(
     "modificato",
     `riga ${rigaId}: qty=${input.quantita}, sconto=${sconto}%${input.motivazione ? ` (${input.motivazione})` : ""}`,
   );
+}
+
+// Prezzo di una riga dal listino nel DB (regola d'oro 1) con sconto manuale entro il floor.
+async function computeRigaPricing(
+  db: Db,
+  prodottoId: number,
+  quantita: number,
+  sconto: number,
+): Promise<{ descrizione: string; nettoUnitario: number; imponibile: number }> {
+  const [prod] = await db
+    .select({
+      tipo: prodotti.tipo,
+      codice: prodotti.codice,
+      marca: prodotti.marca,
+      modello: prodotti.modello,
+      prezzoListino: prodotti.prezzoListino,
+    })
+    .from(prodotti)
+    .where(eq(prodotti.id, prodottoId))
+    .limit(1);
+  if (!prod) throw new Error("Prodotto non trovato");
+  if (prod.tipo === "macchina" && sconto > 0) {
+    throw new ScontoError("Le macchine non sono scontabili");
+  }
+  const price = await calculatePriceForProduct(db, { prodottoId, quantita });
+  if (!price) throw new Error("Prodotto non prezzabile (assente o non attivo)");
+  const listino = Number(prod.prezzoListino);
+  const nettoUnitario = round2(listino * (1 - sconto / 100));
+  const descrizione = [prod.marca, prod.modello].filter(Boolean).join(" ") + ` (${prod.codice})`;
+  return { descrizione, nettoUnitario, imponibile: round2(nettoUnitario * quantita) };
+}
+
+// Sostituisce il prodotto abbinato a una riga (ricerca catalogo lato UI): risolve una riga
+// "da verificare" o ne cambia il prodotto. Prezzo ricalcolato, riga non più da verificare.
+export async function sostituisciProdotto(
+  db: Db,
+  user: SessionUser,
+  rigaId: number,
+  prodottoId: number,
+): Promise<void> {
+  const [riga] = await db.select().from(righePreventivo).where(eq(righePreventivo.id, rigaId)).limit(1);
+  if (!riga) throw new Error("Riga inesistente");
+  await assertPreventivoVisibile(db, user, riga.preventivoId);
+  const quantita = Number(riga.quantita);
+  const p = await computeRigaPricing(db, prodottoId, quantita, 0);
+  await db
+    .update(righePreventivo)
+    .set({
+      prodottoId,
+      descrizione: p.descrizione,
+      scontoPercentuale: "0",
+      prezzoUnitario: p.nettoUnitario.toFixed(2),
+      imponibile: p.imponibile.toFixed(2),
+      daVerificare: false,
+      motivoVerifica: null,
+    })
+    .where(eq(righePreventivo.id, rigaId));
+  await recomputeTotale(db, riga.preventivoId);
+  await audit(db, user, riga.preventivoId, "modificato", `riga ${rigaId}: prodotto → ${prodottoId}`);
+}
+
+export async function aggiungiRiga(
+  db: Db,
+  user: SessionUser,
+  preventivoId: number,
+  prodottoId: number,
+  quantita: number,
+): Promise<void> {
+  await assertPreventivoVisibile(db, user, preventivoId);
+  if (!Number.isFinite(quantita) || quantita <= 0) throw new Error("Quantità non valida");
+  const p = await computeRigaPricing(db, prodottoId, quantita, 0);
+  await db.insert(righePreventivo).values({
+    preventivoId,
+    prodottoId,
+    descrizione: p.descrizione,
+    quantita: String(quantita),
+    prezzoUnitario: p.nettoUnitario.toFixed(2),
+    imponibile: p.imponibile.toFixed(2),
+    daVerificare: false,
+  });
+  await recomputeTotale(db, preventivoId);
+  await audit(db, user, preventivoId, "modificato", `aggiunta riga prodotto ${prodottoId} x${quantita}`);
+}
+
+export async function rimuoviRiga(db: Db, user: SessionUser, rigaId: number): Promise<void> {
+  const [riga] = await db.select().from(righePreventivo).where(eq(righePreventivo.id, rigaId)).limit(1);
+  if (!riga) throw new Error("Riga inesistente");
+  await assertPreventivoVisibile(db, user, riga.preventivoId);
+  await db.delete(righePreventivo).where(eq(righePreventivo.id, rigaId));
+  await recomputeTotale(db, riga.preventivoId);
+  await audit(db, user, riga.preventivoId, "modificato", `rimossa riga ${rigaId}`);
 }
