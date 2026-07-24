@@ -5,12 +5,12 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task completato:** T5.2 — Pannello caselle admin (CRUD, cifratura AES-256-GCM,
-"Testa connessione", matrice assegnazioni). Chiude i debiti cifratura T0.2/T1.4.
-**Prossimo task previsto:** T5.3 — Dashboard operativa (coda preventivi per casella, preview
-email+PDF, azioni Approva/Modifica/Elimina, coda escalation). diff 3 → Sonnet. Playwright MCP +
-skill frontend. ⚠️ **DEVE instradare OGNI query email/preventivi via `casellaScopeFilter`**
-(punto di enforcement RBAC di T5.1). Nota: T2.4/T2.5/T3.5/T1.2/T1.3 restano "innestabili dopo".
+**Ultimo task completato:** T5.3 — Dashboard operativa (coda per casella, dettaglio email+
+preventivo, Approva/Modifica/Elimina, CRUD utenti nel pannello admin). Enforcement RBAC via
+`casellaScopeFilter` su ogni query di vista.
+**Prossimo task previsto:** T5.6 — Invio del preventivo dalla dashboard (diff 4 → Sonnet ext.,
+"merita design prima del codice", unica azione irreversibile). In alternativa anticipabile T5.5
+(polling + "Scansiona ora"). Nota: T2.4/T2.5/T3.5/T1.2/T1.3 restano "innestabili dopo".
 
 T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come da piano
 ("con T1.1 (IMAP) copri Gmail e quasi tutti i provider per la demo").
@@ -18,6 +18,53 @@ T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come d
 ---
 
 ## Log task
+
+### ✅ T5.3 — Dashboard operativa — 2026-07-24
+Sviluppato in Opus (tuo override), TDD stretto. **220/220 test**, `next build` verde (14 route),
+verifiche dal vivo (RBAC isolation su DB + flusso completo nel browser Playwright + audit).
+CRUD utenti folto dentro T5.3 (tua scelta esplicita).
+
+**Schema** (migrazione 0006): `righe_preventivo` (righe persistite per la modifica per riga;
+prezzo dal motore T3.3, riga irrisolta → `da_verificare` col motivo) + `audit_log` (chi/cosa/
+quando, esteso poi da T5.6/T6.2).
+
+**Layer dati RBAC** (`apps/web/src/lib/dashboard-data.ts`): `listQueue`/`getEmailDetail`/
+`listVisibleCaselle` passano SEMPRE da `casellaScopeFilter` (enforcement T5.1); `deriveColonna`
++ `assertCasellaVisibile` puri, fail closed (7 test). **È il punto di enforcement che il piano
+temeva** (rischio #2) — ora onorato.
+
+**UI**: dashboard `/` (selettore casella = solo assegnate + "Tutte", 4 KPI, colonne ricevute/
+pronti/approvati/da_verificare, empty state); `/email/[id]` due pannelli (originale | preventivo
+con righe prezzo/da_verificare, totale) + guard casella; azioni via server actions.
+
+**Azioni** (`preventivo-actions.ts`): `approva` (blocco se righe da verificare — regola d'oro 2),
+`elimina` (soft delete), `updateRiga` (ricalcolo deterministico T3.3, sconto entro floor +
+motivazione obbligatoria, audit). `validateSconto` (4 test).
+
+**CRUD utenti** (`shared/caselle/users.ts`): `createUtente` (password hashata via T5.1),
+`updateRuolo`, `deleteUtente`; API `/api/admin/utenti` POST + `/[id]` PATCH/DELETE; form
+"Aggiungi utente" + cambio ruolo + elimina nel tab Utenti (3 test).
+
+**Criterio piano** "flusso approva/modifica/elimina completo, viste filtrate per ruolo" → ✅:
+- RBAC dal vivo: operatore NON vede un'email in "Ricambi" (non assegnata), admin sì (coda 3 vs 4).
+- Browser: operatore → dashboard selettore solo "Preventivi Macchine" → dettaglio → Approva
+  (bozza→approvato, verificato) → preventivo con riga irrisolta ha Approva disabilitato e
+  "da verificare" al posto del prezzo → audit_log registra l'approvazione.
+Test nuovi: 15 (7 dashboard-data, 4 validateSconto, 3 users, 1 schema).
+
+**Debiti aperti:**
+- **Modifica parziale**: solo qtà + sconto per riga. Sostituzione prodotto, aggiungi/rimuovi
+  righe, **rigenerazione PDF/bozza** al salvataggio (ui-spec §3.3) NON implementati (`ponytail:`).
+- **Elimina non rimuove la bozza dai Drafts** della casella (serve provider IMAP + decrypt) —
+  solo stato DB + audit (`ponytail:` nel codice, ui-spec §3.4).
+- **Nessuna vista Cestino/ripristino**: il soft delete funziona (escluso dalla coda) ma manca
+  la UI per rivedere/ripristinare gli eliminati.
+- Colonna "Inviati" mostra "Approvati" (stato `inviato` arriva con T5.6).
+- Email orfana #18 (residuo T4.3) compare in coda (dato reale). Preventivo demo 5 ora `approvato`
+  (dalla verifica browser).
+- Invia/Scansiona ora = placeholder disabilitati (T5.6/T5.5).
+
+---
 
 ### ✅ T5.2 — Pannello gestione caselle (admin) — 2026-07-24
 Sviluppato in Opus (tuo override; il piano suggeriva Sonnet ext.), TDD stretto. **205/205 test**,
