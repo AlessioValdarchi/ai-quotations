@@ -29,6 +29,13 @@
       "when": 1784816201477,
       "tag": "0003_lean_dragon_lord",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1784831245900,
+      "tag": "0004_famous_golden_guardian",
+      "breakpoints": true
     }
   ]
 }

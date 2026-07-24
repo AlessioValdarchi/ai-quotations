@@ -66,4 +66,9 @@ describe("drizzle schema migrations", () => {
       'CONSTRAINT "assegnazioni_utente_casella_unique" UNIQUE("utente_id","casella_id")',
     );
   });
+
+  it("adds password_hash to utenti and the viewer role value (T5.1 auth)", () => {
+    expect(sql).toContain('ALTER TABLE "utenti" ADD COLUMN "password_hash" text');
+    expect(sql).toContain("ADD VALUE 'viewer'");
+  });
 });

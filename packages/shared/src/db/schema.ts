@@ -23,7 +23,13 @@ export const providerCasellaEnum = pgEnum("provider_casella", [
   "gmail",
   "microsoft",
 ]);
-export const ruoloUtenteEnum = pgEnum("ruolo_utente", ["admin", "operatore"]);
+// viewer predisposto ma non esposto in UI (decisione T5.1, ui-spec §2.4): aggiungere un
+// valore enum dopo costa una migrazione, adesso costa una riga. Ruoli attivi: admin/operatore.
+export const ruoloUtenteEnum = pgEnum("ruolo_utente", [
+  "admin",
+  "operatore",
+  "viewer",
+]);
 export const classificazioneEmailEnum = pgEnum("classificazione_email", [
   "preventivo_macchina",
   "preventivo_ricambio",
@@ -53,6 +59,9 @@ export const utenti = pgTable(
     id: integer().primaryKey().generatedAlwaysAsIdentity(),
     nome: varchar({ length: 256 }).notNull(),
     email: varchar({ length: 256 }).notNull(),
+    // scrypt hash (auth/password.ts). Nullable: gli utenti già in DB da T0.3 non ne avevano uno,
+    // e l'assenza = "nessuna password impostata" → login rifiutato (fail closed in authenticateUser).
+    passwordHash: text("password_hash"),
     ruolo: ruoloUtenteEnum().notNull().default("operatore"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()

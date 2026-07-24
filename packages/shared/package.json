@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./db": "./src/db/index.ts",
+    "./auth": "./src/auth/index.ts",
     "./mail": "./src/mail/index.ts",
     "./llm": "./src/llm/index.ts",
     "./classifier": "./src/classifier/index.ts",
@@ -24,6 +25,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --import tsx src/db/migrate.ts",
     "db:seed": "node --import tsx src/db/seed.ts",
+    "db:dev-set-passwords": "node --import tsx src/db/dev-set-passwords.ts",
     "db:embed-catalog": "node --import tsx src/db/embed-catalog.ts",
     "db:dev-wire-test-casella": "node --import tsx src/db/dev-wire-test-casella.ts",
     "mail:verify-live": "node --import tsx src/mail/verify-live.ts",

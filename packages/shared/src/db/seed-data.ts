@@ -334,9 +334,12 @@ export const storicoSeed: {
   { numeroPreventivo: "2025-118", cliente: "Consorzio Agrario del Delta", codice: "KT-002", quantita: "3", prezzoUnitario: "16.00", scontoPercentuale: "10.00", data: "2025-11-08" },
 ];
 
+// password: default di sviluppo per i 2 utenti demo (account *-test.it fittizi), hashate
+// con scrypt al seed (auth/password.ts). Non sono segreti reali; override in produzione via
+// futura gestione utenti (T5.2+). Servono per il login Auth.js in demo (T5.1).
 export const utentiSeed = [
-  { nome: "Amministratore Sistema", email: "admin@rivenditore-test.it", ruolo: "admin" as const },
-  { nome: "Operatore Mario Verdi", email: "operatore@rivenditore-test.it", ruolo: "operatore" as const },
+  { nome: "Amministratore Sistema", email: "admin@rivenditore-test.it", ruolo: "admin" as const, password: "admin-demo" },
+  { nome: "Operatore Mario Verdi", email: "operatore@rivenditore-test.it", ruolo: "operatore" as const, password: "operatore-demo" },
 ];
 
 // credenzialiCifrate: nessuna cifratura reale implementata ancora (arriva con la

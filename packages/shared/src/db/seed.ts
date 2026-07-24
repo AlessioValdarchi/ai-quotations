@@ -1,6 +1,7 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { sql } from "drizzle-orm";
 import { Pool } from "pg";
+import { hashPassword } from "../auth/password.js";
 import {
   prodotti,
   compatibilita,
@@ -69,9 +70,17 @@ async function main() {
     })),
   );
 
+  const utentiValues = await Promise.all(
+    utentiSeed.map(async (u) => ({
+      nome: u.nome,
+      email: u.email,
+      ruolo: u.ruolo,
+      passwordHash: await hashPassword(u.password),
+    })),
+  );
   const utentiRows = await db
     .insert(utenti)
-    .values(utentiSeed)
+    .values(utentiValues)
     .returning({ id: utenti.id, email: utenti.email });
   const operatore = utentiRows.find((u) => u.email === "operatore@rivenditore-test.it")!;
 
