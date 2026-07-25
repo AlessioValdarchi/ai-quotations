@@ -166,3 +166,39 @@ describe("GmailMailProvider.fetchAttachments", () => {
     expect(res).toEqual([{ filename: "note.txt", contentType: "text/plain", content: Buffer.from("hi") }]);
   });
 });
+
+describe("GmailMailProvider.createDraft", () => {
+  it("crea una bozza con MIME raw base64url", async () => {
+    fakeGmail.users.drafts.create.mockResolvedValue({ data: { id: "d1" } });
+    const p = new GmailMailProvider(creds, opts);
+    const res = await p.createDraft({ to: "a@b.it", subject: "S", text: "T", attachments: [] });
+    expect(res).toEqual({ draftId: "d1" });
+    const arg = fakeGmail.users.drafts.create.mock.calls[0][0];
+    expect(arg.userId).toBe("me");
+    expect(typeof arg.requestBody.message.raw).toBe("string");
+    const decoded = Buffer.from(arg.requestBody.message.raw, "base64url").toString("utf8");
+    expect(decoded).toContain("Subject: S");
+  });
+});
+
+describe("GmailMailProvider.deleteDraft", () => {
+  it("elimina la bozza per id", async () => {
+    fakeGmail.users.drafts.delete.mockResolvedValue({});
+    const p = new GmailMailProvider(creds, opts);
+    await p.deleteDraft("d1");
+    expect(fakeGmail.users.drafts.delete).toHaveBeenCalledWith({ userId: "me", id: "d1" });
+  });
+});
+
+describe("GmailMailProvider.addLabel", () => {
+  it("mappa \\Seen su removeLabelIds UNREAD", async () => {
+    fakeGmail.users.messages.modify.mockResolvedValue({});
+    const p = new GmailMailProvider(creds, opts);
+    await p.addLabel("m1", "\\Seen");
+    expect(fakeGmail.users.messages.modify).toHaveBeenCalledWith({
+      userId: "me",
+      id: "m1",
+      requestBody: { removeLabelIds: ["UNREAD"] },
+    });
+  });
+});

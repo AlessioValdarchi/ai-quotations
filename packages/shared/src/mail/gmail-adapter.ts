@@ -1,5 +1,6 @@
 import { type gmail_v1 } from "@googleapis/gmail";
 import { gmailClientFor, type GmailCredentials } from "./oauth.js";
+import { buildMimeMessage } from "./mime.js";
 import type {
   MailProvider,
   MailMessage,
@@ -127,15 +128,23 @@ export class GmailMailProvider implements MailProvider {
     return out;
   }
 
-  // createDraft/deleteDraft/addLabel: Task 3.
-  async createDraft(_input: DraftInput): Promise<{ draftId: string }> {
-    throw new Error("not implemented (Task 3)");
+  async createDraft(input: DraftInput): Promise<{ draftId: string }> {
+    const mime = await buildMimeMessage(input);
+    const res = await this.gmail.users.drafts.create({
+      userId: "me",
+      requestBody: { message: { raw: mime.toString("base64url") } },
+    });
+    return { draftId: res.data.id! };
   }
-  async deleteDraft(_id: string): Promise<void> {
-    throw new Error("not implemented (Task 3)");
+
+  async deleteDraft(id: string): Promise<void> {
+    await this.gmail.users.drafts.delete({ userId: "me", id });
   }
-  async addLabel(_id: string, _label: string): Promise<void> {
-    throw new Error("not implemented (Task 3)");
+
+  // Gmail non ha il flag IMAP \Seen: "letto" = rimozione della label UNREAD.
+  async addLabel(id: string, label: string): Promise<void> {
+    if (label !== "\\Seen") throw new Error(`Label non supportata da Gmail: ${label}`);
+    await this.gmail.users.messages.modify({ userId: "me", id, requestBody: { removeLabelIds: ["UNREAD"] } });
   }
 }
 
