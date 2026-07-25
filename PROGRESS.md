@@ -20,6 +20,28 @@ T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come d
 
 ## Log task
 
+### ✅ Fix — Docker: stack completo funzionante (Puppeteer + onnxruntime) — 2026-07-25
+Le immagini web/worker erano ferme al build pre-T5.5 e, ricostruendole, saltavano fuori due
+incompatibilità mai emerse prima (i container app non erano mai stati eseguiti davvero con la
+pipeline). Risolte in `apps/*/Dockerfile` + `docker-compose.yml` (commit `5cea24c`):
+- **worker su base Debian (`node:22-slim`)**: `onnxruntime-node` (embeddings T3.1) usa binari
+  **glibc**, non gira su alpine/musl — `gcompat` non basta (manca `__vsnprintf_chk`). Debian ha
+  glibc vera → `require('onnxruntime-node')` OK.
+- **Chromium di sistema per Puppeteer** (PDF preventivo): `apt install chromium` (worker Debian) /
+  `apk add chromium` (web alpine) + `PUPPETEER_EXECUTABLE_PATH` + `PUPPETEER_SKIP_DOWNLOAD` (il
+  Chromium bundled è glibc, non gira su alpine).
+- **onnxruntime salta i provider GPU/CUDA** (`ONNXRUNTIME_NODE_INSTALL_CUDA=skip`): ~400MB inutili
+  la cui estrazione mandava in **OOM** il build (WSL/Docker su un host da 5,9 GB RAM).
+- **`WS_NO_BUFFER_UTIL=1`** nel compose (web+worker): masking `ws` in JS, evita la rottura nativa
+  di `bufferutil` (Puppeteer via CDP).
+
+**Verificato dal vivo**: `docker compose up -d --build` → postgres+web+worker **healthy**, `ONNX OK`
+in immagine, Chromium 150 ok, web→worker (`http://worker:3001/health`) raggiungibile → "Scansiona
+ora" operativo. Nota ambiente: **6 GB RAM sono al limite** — build una immagine alla volta
+(sequenziale) e sotto carico il demone può riavviarsi; i dati restano sul volume postgres.
+
+---
+
 ### ✅ T5.6 — Invio del preventivo (slice #1: SMTP) — 2026-07-25
 Sviluppato in Opus (tuo override; piano dava Sonnet ext.), TDD stretto, dopo una **sessione di
 brainstorming** (spec in `docs/superpowers/specs/2026-07-24-t5.6-invio-smtp-design.md`). **259/259
