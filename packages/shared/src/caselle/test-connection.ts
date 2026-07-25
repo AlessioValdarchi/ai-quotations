@@ -1,6 +1,7 @@
 import { ImapFlow } from "imapflow";
 import nodemailer from "nodemailer";
-import { gmailClientFor, parseGmailCredentials } from "../mail/oauth.js";
+import { gmailClientFor, parseGmailCredentials, getGraphAccessToken, parseGraphCredentials } from "../mail/oauth.js";
+import { graphFetch } from "../mail/graph-adapter.js";
 
 // "Testa connessione" (T5.2 IMAP, T1.2 Gmail): verifica lettura/invio con credenziali GIÀ
 // decifrate (mai loggate). Non lancia mai: ogni check ritorna {ok,error}. Verifica sia lettura
@@ -84,6 +85,19 @@ async function checkGmailRead(input: TestConnectionInput): Promise<CheckResult> 
   }
 }
 
+// provider='microsoft': `input.pass` è il JSON {clientId,clientSecret,refreshToken,tenantId} in
+// chiaro (il form/route lo compone dai campi oauth*, come per gmail).
+async function checkGraphRead(input: TestConnectionInput): Promise<CheckResult> {
+  try {
+    const creds = parseGraphCredentials(input.pass);
+    const token = await getGraphAccessToken(creds);
+    await graphFetch(token, "GET", "/me");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: errMessage(e) };
+  }
+}
+
 export async function testCasellaConnection(
   input: TestConnectionInput,
 ): Promise<TestConnectionResult> {
@@ -95,9 +109,11 @@ export async function testCasellaConnection(
     // un caso con scope "readonly" separato da "compose".
     return { read, send: read };
   }
-  if (input.provider !== "imap") {
-    const error = "Provider non ancora supportato per il test (Outlook: T1.3)";
-    return { read: { ok: false, error }, send: { ok: false, error } };
+  if (input.provider === "microsoft") {
+    // Stesso ragionamento di gmail: un solo token OAuth copre lettura e invio (Mail.ReadWrite +
+    // Mail.Send), verificato dal probe GET /me. send.ok = read.ok (ponytail).
+    const read = await checkGraphRead(input);
+    return { read, send: read };
   }
   return {
     read: await checkImapRead(input),

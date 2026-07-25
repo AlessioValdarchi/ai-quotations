@@ -7,6 +7,7 @@ const imapClient = {
 };
 const smtpTransport = { verify: vi.fn() };
 const gmailUsers = { getProfile: vi.fn() };
+const graphFetch = vi.fn();
 
 vi.mock("imapflow", () => ({ ImapFlow: vi.fn(() => imapClient) }));
 vi.mock("nodemailer", () => ({
@@ -15,7 +16,10 @@ vi.mock("nodemailer", () => ({
 vi.mock("../mail/oauth.js", () => ({
   gmailClientFor: vi.fn(() => ({ users: gmailUsers })),
   parseGmailCredentials: (json: string) => JSON.parse(json),
+  parseGraphCredentials: (json: string) => JSON.parse(json),
+  getGraphAccessToken: vi.fn(async () => "TOKEN"),
 }));
+vi.mock("../mail/graph-adapter.js", () => ({ graphFetch: (...a: unknown[]) => graphFetch(...a) }));
 
 const { testCasellaConnection } = await import("./test-connection.js");
 
@@ -38,12 +42,29 @@ describe("testCasellaConnection", () => {
     smtpTransport.verify.mockResolvedValue(true);
   });
 
-  it("reports both checks as unsupported for microsoft provider, without hitting the network", async () => {
-    const res = await testCasellaConnection({ ...imapInput, provider: "microsoft" });
-    expect(res.read.ok).toBe(false);
-    expect(res.send.ok).toBe(false);
+  it("provider microsoft: read+send ok se il probe GET /me risponde (un token copre entrambi)", async () => {
+    graphFetch.mockResolvedValue({ id: "me" });
+    const res = await testCasellaConnection({
+      provider: "microsoft",
+      user: "x@outlook.com",
+      pass: JSON.stringify({ clientId: "i", clientSecret: "s", refreshToken: "r", tenantId: "consumers" }),
+    } as never);
+    expect(res.read.ok).toBe(true);
+    expect(res.send.ok).toBe(true);
+    expect(graphFetch).toHaveBeenCalledWith("TOKEN", "GET", "/me");
     expect(imapClient.connect).not.toHaveBeenCalled();
     expect(smtpTransport.verify).not.toHaveBeenCalled();
+  });
+
+  it("provider microsoft: read fallisce senza throw se il token/probe rifiuta", async () => {
+    graphFetch.mockRejectedValue(new Error("invalid_grant"));
+    const res = await testCasellaConnection({
+      provider: "microsoft",
+      user: "x@outlook.com",
+      pass: JSON.stringify({ clientId: "i", clientSecret: "s", refreshToken: "r", tenantId: "consumers" }),
+    } as never);
+    expect(res.read.ok).toBe(false);
+    expect(res.read.error).toContain("invalid_grant");
   });
 
   it("read ok when IMAP connects and opens the folder", async () => {

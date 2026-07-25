@@ -2,10 +2,11 @@ import { eq } from "drizzle-orm";
 import type { Db } from "@ai-quotations/shared/db";
 import { preventiviGenerati, emailRicevute, caselleEmail } from "@ai-quotations/shared/db";
 import { decryptCredential } from "@ai-quotations/shared/crypto";
-import { parseGmailCredentials } from "@ai-quotations/shared/mail";
+import { parseGmailCredentials, parseGraphCredentials } from "@ai-quotations/shared/mail";
 import type { MailSender } from "./types";
 import { createSmtpSender } from "./smtp-sender";
 import { GmailMailSender } from "./gmail-sender";
+import { GraphMailSender } from "./graph-sender";
 
 // Costruisce il MailSender della casella del preventivo, decifrando le credenziali giuste per
 // il provider. Fallisce in modo esplicito se la casella non ha i parametri necessari — richiamato
@@ -41,7 +42,7 @@ export async function buildMailSenderForPreventivo(db: Db, preventivoId: number)
       return new GmailMailSender(parseGmailCredentials(decryptCredential(c.credenzialiCifrate)));
 
     case "microsoft":
-      throw new Error(`Invio per provider 'microsoft' non ancora supportato (T1.3)`);
+      return new GraphMailSender(parseGraphCredentials(decryptCredential(c.credenzialiCifrate)));
 
     case "imap": {
       if (!c.smtpHost || !c.smtpPort || !c.smtpUser || !c.credenzialiInvioCifrate) {

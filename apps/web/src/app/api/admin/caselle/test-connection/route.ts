@@ -5,9 +5,10 @@ import { testCasellaConnection } from "@ai-quotations/shared/caselle";
 // dal form) e verifica lettura + invio. Le credenziali non vengono salvate né loggate.
 export const POST = adminRoute(async (req) => {
   const b = await req.json();
-  // gmail: il form invia i 3 campi oauth* invece di credenzialeLettura; il test-connection
-  // condiviso si aspetta il JSON {clientId,clientSecret,refreshToken} nel campo `pass`
-  // (stessa forma con cui il service li cifra, vedi buildGmailCredentialJson).
+  // gmail/microsoft: il form invia i campi oauth* invece di credenzialeLettura; il test-connection
+  // condiviso si aspetta il JSON delle credenziali OAuth nel campo `pass` (stessa forma con cui il
+  // service li cifra, vedi buildGmailCredentialJson/buildGraphCredentialJson). microsoft aggiunge
+  // tenantId.
   const pass =
     b.provider === "gmail"
       ? JSON.stringify({
@@ -15,7 +16,14 @@ export const POST = adminRoute(async (req) => {
           clientSecret: b.oauthClientSecret,
           refreshToken: b.oauthRefreshToken,
         })
-      : (b.credenzialeLettura ?? "");
+      : b.provider === "microsoft"
+        ? JSON.stringify({
+            clientId: b.oauthClientId,
+            clientSecret: b.oauthClientSecret,
+            refreshToken: b.oauthRefreshToken,
+            tenantId: b.oauthTenantId,
+          })
+        : (b.credenzialeLettura ?? "");
   const result = await testCasellaConnection({
     provider: b.provider,
     host: b.host ?? null,

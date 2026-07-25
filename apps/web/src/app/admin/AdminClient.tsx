@@ -169,6 +169,7 @@ type FormState = {
   oauthClientId: string;
   oauthClientSecret: string;
   oauthRefreshToken: string;
+  oauthTenantId: string;
   smtpHost: string;
   smtpPort: string;
   smtpSecure: boolean;
@@ -194,6 +195,7 @@ function initialForm(c: CasellaAdminView | null): FormState {
     oauthClientId: "",
     oauthClientSecret: "",
     oauthRefreshToken: "",
+    oauthTenantId: "",
     smtpHost: c?.smtpHost ?? "",
     smtpPort: c?.smtpPort != null ? String(c.smtpPort) : "465",
     smtpSecure: c?.smtpSecure ?? true,
@@ -226,13 +228,14 @@ function toBody(f: FormState, includeCreds: { lettura: boolean; invio: boolean }
     attiva: f.attiva,
   };
   if (includeCreds.lettura) {
-    if (f.provider === "gmail") {
-      // Il form invia i 3 campi insieme: il service li tratta come una sola credenziale
-      // (JSON cifrato), "mantieni-se-vuoto" scatta su oauthRefreshToken.
+    if (f.provider === "gmail" || f.provider === "microsoft") {
+      // Il form invia i campi OAuth insieme: il service li tratta come una sola credenziale
+      // (JSON cifrato), "mantieni-se-vuoto" scatta su oauthRefreshToken. microsoft aggiunge tenantId.
       if (f.oauthRefreshToken) {
         body.oauthClientId = f.oauthClientId;
         body.oauthClientSecret = f.oauthClientSecret;
         body.oauthRefreshToken = f.oauthRefreshToken;
+        if (f.provider === "microsoft") body.oauthTenantId = f.oauthTenantId;
       }
     } else if (f.credenzialeLettura) {
       body.credenzialeLettura = f.credenzialeLettura;
@@ -283,6 +286,7 @@ function CasellaForm({
         oauthClientId: f.oauthClientId,
         oauthClientSecret: f.oauthClientSecret,
         oauthRefreshToken: f.oauthRefreshToken,
+        oauthTenantId: f.oauthTenantId,
         smtpHost: f.smtpHost || null,
         smtpPort: f.smtpPort ? Number(f.smtpPort) : null,
         smtpSecure: f.smtpSecure,
@@ -352,15 +356,22 @@ function CasellaForm({
         </label>
       </section>
 
-      {f.provider === "gmail" ? (
+      {f.provider === "gmail" || f.provider === "microsoft" ? (
         <fieldset style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 16, margin: 0 }}>
           <legend style={{ padding: "0 8px", color: "var(--text-muted)", fontSize: 12, fontWeight: 600 }}>
-            Credenziali OAuth (Gmail)
+            Credenziali OAuth ({f.provider === "gmail" ? "Gmail" : "Outlook"})
           </legend>
           <p style={{ color: "var(--text-muted)", fontSize: 12, marginTop: 0 }}>
-            Gmail legge e invia con lo stesso client OAuth: nessun host/porta/SMTP da configurare.
+            {f.provider === "gmail" ? "Gmail" : "Outlook"} legge e invia con lo stesso client OAuth: nessun host/porta/SMTP da configurare.
           </p>
-          <GmailCredentialFields f={f} set={set} replace={replaceLettura} setReplace={setReplaceLettura} isNew={isNew} />
+          <OAuthCredentialFields
+            f={f}
+            set={set}
+            replace={replaceLettura}
+            setReplace={setReplaceLettura}
+            isNew={isNew}
+            showTenant={f.provider === "microsoft"}
+          />
         </fieldset>
       ) : (
         <>
@@ -528,20 +539,23 @@ function CredentialField({
   );
 }
 
-// Le 3 credenziali OAuth gmail sono cifrate insieme come un unico JSON (vedi service.ts):
-// in modifica restano mascherate finché non si clicca "Sostituisci", come CredentialField.
-function GmailCredentialFields({
+// Le credenziali OAuth (gmail: 3 campi; microsoft: +tenantId) sono cifrate insieme come un unico
+// JSON (vedi service.ts): in modifica restano mascherate finché non si clicca "Sostituisci", come
+// CredentialField. showTenant aggiunge il campo Tenant ID per Outlook/M365.
+function OAuthCredentialFields({
   f,
   set,
   replace,
   setReplace,
   isNew,
+  showTenant,
 }: {
   f: FormState;
   set: <K extends keyof FormState>(k: K, v: FormState[K]) => void;
   replace: boolean;
   setReplace: (v: boolean) => void;
   isNew: boolean;
+  showTenant: boolean;
 }) {
   if (!isNew && !replace) {
     return (
@@ -566,6 +580,17 @@ function GmailCredentialFields({
           autoComplete="new-password"
         />
       </label>
+      {showTenant ? (
+        <label className="field">
+          Tenant ID
+          <input
+            value={f.oauthTenantId}
+            onChange={(e) => set("oauthTenantId", e.target.value)}
+            placeholder="consumers (Outlook personale) o tenant M365"
+            autoComplete="off"
+          />
+        </label>
+      ) : null}
       <label className="field">
         Refresh token
         <input

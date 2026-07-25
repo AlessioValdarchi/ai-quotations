@@ -2,8 +2,10 @@ import { describe, it, expect, vi } from "vitest";
 
 const ImapCtor = vi.fn(() => ({ __imap: true }));
 const GmailCtor = vi.fn(() => ({ __gmail: true }));
+const GraphCtor = vi.fn(() => ({ __graph: true }));
 vi.mock("./imap-adapter.js", () => ({ ImapMailProvider: ImapCtor }));
 vi.mock("./gmail-adapter.js", () => ({ GmailMailProvider: GmailCtor }));
+vi.mock("./graph-adapter.js", () => ({ GraphMailProvider: GraphCtor }));
 vi.mock("../crypto/index.js", () => ({ decryptCredential: (v: string) => v.replace(/^enc:/, "") }));
 
 const { createMailProvider } = await import("./create-provider.js");
@@ -28,6 +30,16 @@ describe("createMailProvider", () => {
       expect.objectContaining({ lookbackDays: 2, whitelistMittenti: [] }),
     );
     expect(p).toEqual({ __gmail: true });
+  });
+
+  it("provider microsoft -> GraphMailProvider con credenziali decifrate+parse", () => {
+    const json = 'enc:{"clientId":"id","clientSecret":"sec","refreshToken":"rt","tenantId":"consumers"}';
+    const p = createMailProvider({ ...base, provider: "microsoft", credenzialiCifrate: json } as never);
+    expect(GraphCtor).toHaveBeenCalledWith(
+      { clientId: "id", clientSecret: "sec", refreshToken: "rt", tenantId: "consumers" },
+      expect.objectContaining({ lookbackDays: 2, whitelistMittenti: [] }),
+    );
+    expect(p).toEqual({ __graph: true });
   });
 
   it("provider imap senza host -> lancia", () => {

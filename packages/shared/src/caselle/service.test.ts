@@ -30,6 +30,16 @@ const validCreateGmail = {
   oauthRefreshToken: "rt",
 };
 
+const validCreateGraph = {
+  nome: "Preventivi Outlook",
+  provider: "microsoft" as const,
+  indirizzo: "x@outlook.com",
+  oauthClientId: "id",
+  oauthClientSecret: "sec",
+  oauthRefreshToken: "rt",
+  oauthTenantId: "consumers",
+};
+
 describe("CasellaCreateSchema", () => {
   it("requires a read credential on create", () => {
     expect(() => CasellaCreateSchema.parse({ ...validCreate, credenzialeLettura: "" })).toThrow();
@@ -39,6 +49,14 @@ describe("CasellaCreateSchema", () => {
   it("requires OAuth fields (not credenzialeLettura) when provider is gmail", () => {
     expect(() => CasellaCreateSchema.parse({ nome: "x", provider: "gmail", indirizzo: "a@b.it" })).toThrow();
     expect(() => CasellaCreateSchema.parse(validCreateGmail)).not.toThrow();
+  });
+
+  it("requires OAuth fields incluso tenantId quando provider è microsoft", () => {
+    expect(() => CasellaCreateSchema.parse({ nome: "x", provider: "microsoft", indirizzo: "a@b.it" })).toThrow();
+    // manca tenantId -> rifiutato
+    const { oauthTenantId: _omit, ...senzaTenant } = validCreateGraph;
+    expect(() => CasellaCreateSchema.parse(senzaTenant)).toThrow();
+    expect(() => CasellaCreateSchema.parse(validCreateGraph)).not.toThrow();
   });
 
   it("applies defaults (cartella, lookback, secure, attiva)", () => {
@@ -73,6 +91,12 @@ describe("buildCasellaInsertValues (encrypt on create)", () => {
     const row = buildCasellaInsertValues(CasellaCreateSchema.parse(validCreateGmail));
     const decrypted = decryptCredential(row.credenzialiCifrate);
     expect(JSON.parse(decrypted)).toEqual({ clientId: "id", clientSecret: "sec", refreshToken: "rt" });
+  });
+
+  it("provider microsoft: serializza clientId/secret/refreshToken/tenantId in JSON cifrato", async () => {
+    const row = buildCasellaInsertValues(CasellaCreateSchema.parse(validCreateGraph));
+    const decrypted = decryptCredential(row.credenzialiCifrate);
+    expect(JSON.parse(decrypted)).toEqual({ clientId: "id", clientSecret: "sec", refreshToken: "rt", tenantId: "consumers" });
   });
 });
 
@@ -154,6 +178,32 @@ describe("buildCasellaUpdateValues (keep-existing on empty credential)", () => {
     expect(() =>
       buildCasellaUpdateValues(
         CasellaUpdateSchema.parse({ provider: "gmail", oauthRefreshToken: "rt" }),
+      ),
+    ).toThrow();
+  });
+
+  it("provider microsoft: re-serializes and re-encrypts (incluso tenantId) quando arrivano nuovi campi OAuth", () => {
+    const v = buildCasellaUpdateValues(
+      CasellaUpdateSchema.parse({
+        provider: "microsoft",
+        oauthClientId: "id2",
+        oauthClientSecret: "sec2",
+        oauthRefreshToken: "rt2",
+        oauthTenantId: "tenant-2",
+      }),
+    );
+    expect(JSON.parse(decryptCredential(v.credenzialiCifrate as string))).toEqual({
+      clientId: "id2",
+      clientSecret: "sec2",
+      refreshToken: "rt2",
+      tenantId: "tenant-2",
+    });
+  });
+
+  it("rejects a microsoft update with oauthRefreshToken but no tenantId (incomplete JSON, does not persist)", () => {
+    expect(() =>
+      buildCasellaUpdateValues(
+        CasellaUpdateSchema.parse({ provider: "microsoft", oauthClientId: "i", oauthClientSecret: "s", oauthRefreshToken: "rt" }),
       ),
     ).toThrow();
   });

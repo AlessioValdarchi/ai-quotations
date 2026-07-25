@@ -2,7 +2,11 @@ import { describe, it, expect, vi } from "vitest";
 
 vi.mock("./smtp-sender.js", () => ({ createSmtpSender: vi.fn(() => ({ __smtp: true })) }));
 vi.mock("./gmail-sender.js", () => ({ GmailMailSender: vi.fn(() => ({ __gmail: true })) }));
-vi.mock("@ai-quotations/shared/mail", () => ({ parseGmailCredentials: (j: string) => JSON.parse(j) }));
+vi.mock("./graph-sender.js", () => ({ GraphMailSender: vi.fn(() => ({ __graph: true })) }));
+vi.mock("@ai-quotations/shared/mail", () => ({
+  parseGmailCredentials: (j: string) => JSON.parse(j),
+  parseGraphCredentials: (j: string) => JSON.parse(j),
+}));
 vi.mock("@ai-quotations/shared/crypto", () => ({ decryptCredential: (v: string) => v.replace(/^enc:/, "") }));
 
 const { buildMailSenderForPreventivo } = await import("./build-mail-sender.js");
@@ -62,9 +66,15 @@ describe("buildMailSenderForPreventivo", () => {
     expect(sender).toEqual({ __smtp: true });
   });
 
-  it("provider microsoft -> non ancora supportato (T1.3)", async () => {
-    const db = dbForCasella({ ...imapRow, provider: "microsoft" });
-    await expect(buildMailSenderForPreventivo(db, 1)).rejects.toThrow(/microsoft/i);
+  it("provider microsoft -> GraphMailSender (T1.3)", async () => {
+    const graphRow = {
+      ...gmailRow,
+      provider: "microsoft",
+      credenzialiCifrate: 'enc:{"clientId":"i","clientSecret":"s","refreshToken":"r","tenantId":"consumers"}',
+    };
+    const db = dbForCasella(graphRow);
+    const sender = await buildMailSenderForPreventivo(db, 1);
+    expect(sender).toEqual({ __graph: true });
   });
 
   it("provider fuori enum -> fail-explicit, non ripiega su SMTP (allowlist)", async () => {

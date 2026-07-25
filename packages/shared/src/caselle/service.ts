@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { caselleEmail } from "../db/schema.js";
 import { encryptCredential } from "../crypto/credentials.js";
-import { GmailCredentialsSchema } from "../mail/oauth.js";
+import { GmailCredentialsSchema, GraphCredentialsSchema } from "../mail/oauth.js";
 
 // Input dal form admin. Credenziali in chiaro qui (arrivano dal form), cifrate prima di
 // toccare il DB. In update sono opzionali: vuoto/assente = "mantieni l'esistente".
@@ -25,21 +25,27 @@ const baseFields = {
   smtpUser: z.string().min(1).nullish(),
   attiva: z.boolean().default(true),
   credenzialeInvio: z.string().nullish(),
-  // Gmail (T1.2): credenziale di lettura NON è una password ma un JSON {clientId,clientSecret,
-  // refreshToken} (vedi buildReadCredentialJson). Questi 3 campi arrivano in chiaro dal form.
+  // Gmail (T1.2) / Microsoft (T1.3): credenziale di lettura NON è una password ma un JSON OAuth
+  // (vedi buildGmailCredentialJson/buildGraphCredentialJson). Questi campi arrivano in chiaro dal
+  // form. tenantId serve solo a microsoft ("consumers" per Outlook personale, o il tenant M365).
   oauthClientId: z.string().min(1).nullish(),
   oauthClientSecret: z.string().min(1).nullish(),
   oauthRefreshToken: z.string().min(1).nullish(),
+  oauthTenantId: z.string().min(1).nullish(),
 };
 
-// provider='gmail' -> credenziale OAuth obbligatoria al posto di credenzialeLettura (IMAP).
+// provider='gmail'/'microsoft' -> credenziale OAuth obbligatoria al posto di credenzialeLettura (IMAP).
 function requireReadCredential(
-  val: { provider: string; credenzialeLettura?: string | null; oauthClientId?: string | null; oauthClientSecret?: string | null; oauthRefreshToken?: string | null },
+  val: { provider: string; credenzialeLettura?: string | null; oauthClientId?: string | null; oauthClientSecret?: string | null; oauthRefreshToken?: string | null; oauthTenantId?: string | null },
   ctx: z.RefinementCtx,
 ) {
   if (val.provider === "gmail") {
     if (!val.oauthClientId || !val.oauthClientSecret || !val.oauthRefreshToken) {
       ctx.addIssue({ code: "custom", message: "Credenziali OAuth Gmail mancanti", path: ["oauthRefreshToken"] });
+    }
+  } else if (val.provider === "microsoft") {
+    if (!val.oauthClientId || !val.oauthClientSecret || !val.oauthRefreshToken || !val.oauthTenantId) {
+      ctx.addIssue({ code: "custom", message: "Credenziali OAuth Microsoft mancanti (incluso tenantId)", path: ["oauthRefreshToken"] });
     }
   } else if (!val.credenzialeLettura) {
     ctx.addIssue({ code: "custom", message: "Credenziale di lettura mancante", path: ["credenzialeLettura"] });
@@ -129,9 +135,28 @@ function buildGmailCredentialJson(input: {
   });
 }
 
+// provider='microsoft': come gmail ma con tenantId in più (stessa forma di GraphCredentialsSchema).
+function buildGraphCredentialJson(input: {
+  oauthClientId?: string | null;
+  oauthClientSecret?: string | null;
+  oauthRefreshToken?: string | null;
+  oauthTenantId?: string | null;
+}): string {
+  return JSON.stringify({
+    clientId: input.oauthClientId,
+    clientSecret: input.oauthClientSecret,
+    refreshToken: input.oauthRefreshToken,
+    tenantId: input.oauthTenantId,
+  });
+}
+
 export function buildCasellaInsertValues(input: CasellaCreate) {
   const credenzialeLettura =
-    input.provider === "gmail" ? buildGmailCredentialJson(input) : (input.credenzialeLettura ?? "");
+    input.provider === "gmail"
+      ? buildGmailCredentialJson(input)
+      : input.provider === "microsoft"
+        ? buildGraphCredentialJson(input)
+        : (input.credenzialeLettura ?? "");
   return {
     ...scalarValues(input),
     credenzialiCifrate: encryptCredential(credenzialeLettura),
@@ -154,24 +179,34 @@ export function buildCasellaUpdateValues(
   existingProvider?: CasellaRow["provider"],
 ): Record<string, unknown> {
   const out = scalarValues(input);
+  const isOauth = input.provider === "gmail" || input.provider === "microsoft";
   const providerCambiato =
     input.provider !== undefined &&
     existingProvider !== undefined &&
     input.provider !== existingProvider;
-  const nuovaCredenziale =
-    input.provider === "gmail" ? Boolean(input.oauthRefreshToken) : Boolean(input.credenzialeLettura);
+  const nuovaCredenziale = isOauth ? Boolean(input.oauthRefreshToken) : Boolean(input.credenzialeLettura);
   if (providerCambiato && !nuovaCredenziale) {
     throw new CasellaConfigError("Cambiando provider è obbligatorio reinserire le credenziali della casella");
   }
+  // Valida la credenziale OAuth assemblata prima di cifrare (regola d'oro 7, simmetrica al create
+  // via superRefine): un PATCH con solo oauthRefreshToken persisterebbe altrimenti un JSON incompleto
+  // che esplode più tardi in parse*Credentials.
   if (input.provider === "gmail") {
     if (input.oauthRefreshToken) {
-      // Valida la tripla assemblata prima di cifrare (regola d'oro 7, simmetrica al create che
-      // la valida via superRefine): un PATCH con solo oauthRefreshToken persisterebbe altrimenti
-      // un JSON incompleto che esplode più tardi in parseGmailCredentials.
       const creds = GmailCredentialsSchema.parse({
         clientId: input.oauthClientId,
         clientSecret: input.oauthClientSecret,
         refreshToken: input.oauthRefreshToken,
+      });
+      out.credenzialiCifrate = encryptCredential(JSON.stringify(creds));
+    }
+  } else if (input.provider === "microsoft") {
+    if (input.oauthRefreshToken) {
+      const creds = GraphCredentialsSchema.parse({
+        clientId: input.oauthClientId,
+        clientSecret: input.oauthClientSecret,
+        refreshToken: input.oauthRefreshToken,
+        tenantId: input.oauthTenantId,
       });
       out.credenzialiCifrate = encryptCredential(JSON.stringify(creds));
     }

@@ -1,6 +1,7 @@
 import { ImapMailProvider } from "./imap-adapter.js";
 import { GmailMailProvider } from "./gmail-adapter.js";
-import { parseGmailCredentials } from "./oauth.js";
+import { GraphMailProvider } from "./graph-adapter.js";
+import { parseGmailCredentials, parseGraphCredentials } from "./oauth.js";
 import { decryptCredential } from "../crypto/index.js";
 import type { MailProvider } from "./types.js";
 
@@ -44,7 +45,7 @@ export function createMailProvider(casella: CasellaProviderRow): MailProvider {
     case "gmail":
       return new GmailMailProvider(parseGmailCredentials(decryptCredential(casella.credenzialiCifrate)), opts);
     case "microsoft":
-      throw new Error("Provider microsoft non ancora supportato (T1.3)");
+      return new GraphMailProvider(parseGraphCredentials(decryptCredential(casella.credenzialiCifrate)), opts);
     default: {
       const _exhaustive: never = casella.provider;
       throw new Error(`Provider non supportato: ${String(_exhaustive)}`);
