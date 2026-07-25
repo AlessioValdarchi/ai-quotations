@@ -44,8 +44,10 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.700.0",
+    "@googleapis/gmail": "^11.0.0",
     "@huggingface/transformers": "^4.2.0",
     "drizzle-orm": "^0.36.0",
+    "google-auth-library": "^9.15.0",
     "imapflow": "^1.4.7",
     "mailparser": "^3.9.14",
     "nodemailer": "^6.9.16",
