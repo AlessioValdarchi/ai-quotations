@@ -28,6 +28,22 @@ function header(headers: gmail_v1.Schema$MessagePartHeader[] | undefined, name: 
   return headers?.find((h) => h.name?.toLowerCase() === name.toLowerCase())?.value ?? undefined;
 }
 
+// Un address-list header ("A <a@x>, B <b@y>") -> MailAddress[]. Split naive sulle virgole:
+// i display name di test raramente contengono virgole. ponytail: naive split, parser RFC5322 se servisse.
+function parseAddressList(raw: string | undefined): MailAddress[] {
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0)
+    .map(parseAddress);
+}
+
+// Una parte è un allegato se ha un filename non vuoto (inline o via attachmentId).
+function attachmentFilename(part: gmail_v1.Schema$MessagePart): string | undefined {
+  return part.filename || undefined;
+}
+
 export class GmailMailProvider implements MailProvider {
   private readonly gmail: gmail_v1.Gmail;
   constructor(creds: GmailCredentials, private readonly opts: GmailProviderOptions) {
@@ -36,6 +52,9 @@ export class GmailMailProvider implements MailProvider {
 
   private buildQuery(): string {
     const parts = [`is:unread`, `newer_than:${this.opts.lookbackDays}d`];
+    if (this.opts.cartella) {
+      parts.push(`label:${this.opts.cartella}`);
+    }
     if (this.opts.whitelistMittenti.length > 0) {
       parts.push(`from:(${this.opts.whitelistMittenti.join(" OR ")})`);
     }
@@ -74,14 +93,14 @@ export class GmailMailProvider implements MailProvider {
     const text = decodePart(flat.find((p) => p.mimeType === "text/plain"));
     const html = decodePart(flat.find((p) => p.mimeType === "text/html"));
     const attachments = flat
-      .filter((p) => p.body?.attachmentId)
-      .map((p) => ({ filename: p.filename ?? undefined, contentType: p.mimeType ?? "application/octet-stream", size: p.body?.size ?? 0 }));
+      .filter((p) => attachmentFilename(p) !== undefined)
+      .map((p) => ({ filename: attachmentFilename(p), contentType: p.mimeType ?? "application/octet-stream", size: p.body?.size ?? 0 }));
     const dateRaw = header(h, "Date");
     return {
       id,
       messageId: header(h, "Message-ID") ?? id,
       from: parseAddress(header(h, "From")),
-      to: header(h, "To") ? [parseAddress(header(h, "To"))] : [],
+      to: parseAddressList(header(h, "To")),
       subject: header(h, "Subject"),
       date: dateRaw ? new Date(dateRaw) : new Date(),
       text,
@@ -92,18 +111,17 @@ export class GmailMailProvider implements MailProvider {
 
   async fetchAttachments(id: string): Promise<MailAttachment[]> {
     const msg = await this.gmail.users.messages.get({ userId: "me", id, format: "full" });
-    const flat = flattenParts(msg.data.payload).filter((p) => p.body?.attachmentId);
+    const flat = flattenParts(msg.data.payload).filter((p) => attachmentFilename(p) !== undefined);
     const out: MailAttachment[] = [];
     for (const part of flat) {
-      const att = await this.gmail.users.messages.attachments.get({
-        userId: "me",
-        messageId: id,
-        id: part.body!.attachmentId!,
-      });
+      // Allegato via riferimento (attachmentId) -> download; altrimenti inline (body.data).
+      const data = part.body?.attachmentId
+        ? (await this.gmail.users.messages.attachments.get({ userId: "me", messageId: id, id: part.body.attachmentId })).data.data
+        : part.body?.data;
       out.push({
-        filename: part.filename ?? undefined,
+        filename: attachmentFilename(part),
         contentType: part.mimeType ?? "application/octet-stream",
-        content: Buffer.from(att.data.data ?? "", "base64url"),
+        content: Buffer.from(data ?? "", "base64url"),
       });
     }
     return out;
