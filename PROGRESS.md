@@ -5,26 +5,86 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task (piano) completato:** **T1.2 — Gmail API** (adapter `MailProvider` + sender OAuth +
-fondazione OAuth). Provider `gmail` accanto a IMAP dietro le interfacce esistenti; credenziali OAuth
-come JSON cifrato nel campo `credenziali_cifrate` (no migrazione), inserite dal form admin. Unit test
-verdi (shared 209 · worker 28 · web 62 · build web verde), review whole-branch "Ready to merge".
-**⚠️ E2E live NON verificato** (serve OAuth client Google + refresh token via `pnpm gmail:authorize`).
-Spec: `docs/superpowers/specs/2026-07-25-t1.2-t1.3-oauth-gmail-graph-design.md`; piano:
-`docs/superpowers/plans/2026-07-25-t1.2-gmail-adapter.md`. Vedi voce nel Log.
+**Ultimo task (piano) completato:** **T1.3 — Microsoft Graph** (Outlook/M365). Provider `microsoft`
+accanto a IMAP/Gmail dietro le interfacce esistenti: `GraphMailProvider` (raw fetch, **no SDK**) +
+`GraphMailSender`, refresh-token grant con cache in `oauth.ts`, factory/builder wired, form admin +
+test-connection + CLI `graph:authorize`. Credenziali OAuth (`+tenantId`) come JSON cifrato in
+`credenziali_cifrate` (no migrazione). Unit test verdi (**shared 232 · worker 28 · web 64 · build web
+verde**). **⚠️ E2E live NON verificato** (serve app Azure AD + refresh token via `pnpm graph:authorize`).
+Commit `c8eade1`. Vedi voce nel Log.
+
+**Task precedente:** **T1.2 — Gmail API** (adapter `MailProvider` + sender OAuth + fondazione OAuth).
+Spec condivisa T1.2/T1.3: `docs/superpowers/specs/2026-07-25-t1.2-t1.3-oauth-gmail-graph-design.md`.
+Vedi voce nel Log. **IMAP resta di prima classe e immutato** (Aruba/PEC/generic).
 
 **Modifica precedente (fuori piano):** Content store **MinIO** (S3) per allegati + PDF — verificato dal
 vivo (put/get reale, download route RBAC via HTTP). Vedi voce nel Log.
 
 **Prima di T1.2:** T5.6 — Invio del preventivo (slice #1: **SMTP**), invio reale verificato dal vivo.
 
-**Prossimo task previsto:** **T1.3 — Microsoft Graph** (riusa oauth/factory/builder di T1.2; aggiunge
-`graph-adapter` + `graph-sender` + token refresh-grant). Diff 3, piano dà Sonnet. In alternativa **T6.1**
-(versione installabile). Nota: T5.4/T2.4/T2.5/T3.5 restano "innestabili dopo".
+**Prossimo task previsto:** **T6.1** (versione installabile) — Fase 5 completa + i tre adapter posta
+pronti. In alternativa gli innestabili: T5.4/T2.4/T2.5/T3.5. Modello da decidere all'apertura (diff
+variabile). Tutti e tre i provider posta (imap/gmail/microsoft) ora presenti dietro le interfacce.
 
 ---
 
 ## Log task
+
+### ✅ T1.3 — Adapter Microsoft Graph (Outlook/M365) — 2026-07-25
+Sviluppato in Opus (tuo override; piano dava Sonnet per diff 3), TDD stretto, mirror della suite T1.2.
+Segue la spec condivisa `docs/superpowers/specs/2026-07-25-t1.2-t1.3-oauth-gmail-graph-design.md` (§10
+step 2). **Due deviazioni approvate da te via AskUserQuestion prima di scrivere codice.** Unit verdi
+(**shared 232 · worker 28 · web 64**), `next build` verde. Commit `c8eade1`. **IMAP/Gmail immutati.**
+
+**Componenti:**
+- **Fondazione token** (`oauth.ts`): `GraphCredentialsSchema` (`clientId/clientSecret/refreshToken/
+  tenantId`), `parseGraphCredentials`, `getGraphAccessToken` — **refresh-token grant via `fetch`** al
+  token endpoint del tenant, cache in-memory per scadenza (chiave = refresh token, buffer 60s). Niente
+  `@azure/msal-node`. Diversamente da Gmail (OAuth2Client auto-refresh), qui il refresh è a mano.
+- **`GraphMailProvider`** (`graph-adapter.ts`): helper `graphFetch<T>` (Bearer, base `/me`, 202/204→
+  undefined, non-2xx→throw), 6 metodi `MailProvider`. Filtri al fetch (`isRead eq false and
+  receivedDateTime ge {since}` + mailFolder + `from/emailAddress/address eq` whitelist, `$filter`
+  con `encodeURIComponent` = %20 non `+`), allegati via `contentBytes` (solo `fileAttachment`),
+  meta allegati in `fetchMessage` (2ª GET `$select` senza byte, parità Gmail/IMAP), `addLabel(\Seen)`→
+  `PATCH isRead:true`. `buildGraphMessage` (message JSON) condiviso adapter↔sender.
+- **Factory/builder**: `create-provider.ts` branch `microsoft`→`GraphMailProvider`; `build-mail-sender.ts`
+  branch `microsoft`→`GraphMailSender` (rimossi i throw T1.3; guard `never` intatta).
+- **`GraphMailSender`** (`apps/web/.../graph-sender.ts`): **crea messaggio → legge `internetMessageId` →
+  `POST /me/messages/{id}/send`** (Graph salva da solo in Posta inviata, niente APPEND). `send-quote.ts`
+  invariato. **Regola d'oro 2 intatta** (invio solo in apps/web).
+- **Form admin + service + test-connection** per `microsoft`: `oauthTenantId` + `buildGraphCredentialJson`,
+  validazione Zod su create/update (simmetrica a gmail, incluso rifiuto se manca `tenantId`); guard
+  cambio-provider riusata; fieldset Outlook col campo **Tenant ID** condizionale (`OAuthCredentialFields`
+  generalizza `GmailCredentialFields`); probe `GET /me` (rimpiazza stub "non supportato").
+- **CLI** `graph:authorize` (auth-code flow, redirect `nativeclient`, scope `offline_access
+  Mail.ReadWrite Mail.Send`) → stampa il refresh token da incollare nel form.
+
+**Deviazioni approvate:**
+1. **Raw fetch, no `@microsoft/microsoft-graph-client`** (spec §6 lo elencava). ~6 chiamate REST banali,
+   il token layer già usa fetch → helper `graphFetch` ~20 righe, zero nuove dip.
+2. **Message-id invio**: `POST /me/sendMail` dà 202 senza body → passaggio dalla bozza per ottenere
+   l'`internetMessageId` reale (2 chiamate). La spec §4 lo dava per scontato, Graph no.
+
+**Criterio piano** ("stessa suite di T1.1 passa su Outlook") → ✅ **a livello unit**: `GraphMailProvider`
+implementa lo stesso `MailProvider` con test che rispecchiano IMAP/Gmail (list/fetch/attachments/draft/
+delete/addLabel + filtri + `buildGraphMessage`). Test nuovi ~23 (5 oauth graph, 11 graph-adapter, 2
+graph-sender, 4 service, 1 factory, 2 test-connection microsoft, +schema).
+
+**⚠️ E2E live NON verificato:** richiede il TUO setup Azure — app registrata **multi-tenant + account
+personali**, redirect `nativeclient` tra "Mobile and desktop applications", refresh token via
+`pnpm --filter @ai-quotations/shared graph:authorize` (env `GRAPH_CLIENT_ID/SECRET/TENANT_ID`), poi
+casella `microsoft` dal pannello. Senza, la verifica si ferma a unit + build.
+
+**Debiti aperti:**
+- **Live OAuth non testato** (dipende dal setup Azure dell'utente).
+- `internetMessageId` preso dalla **bozza** pre-send: se Graph lo riscrivesse all'invio, l'id in audit è
+  quello della bozza (`ponytail:` in codice; upgrade = re-GET del sent item).
+- `test-connection` microsoft: `send.ok = read.ok` (un token copre Mail.ReadWrite+Mail.Send), come gmail.
+- `getGraphAccessToken`: se refresh scaduto/revocato l'errore risale come errore casella (badge "Errore",
+  isolamento T1.4/T5.5) — nessun crash del giro.
+- Container docker web/worker restano build pre-T1.2/T1.3 (per stack aggiornato: `docker compose up -d --build`).
+
+---
 
 ### ✅ T1.2 — Adapter Gmail API (lettura + bozza + invio OAuth) — 2026-07-25
 Ripreso fuori ordine su tua richiesta (piano lo dava "innestabile dopo la Fase 4"). Sviluppato in Opus
