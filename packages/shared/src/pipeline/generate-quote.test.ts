@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import path from "node:path";
 import type { Db } from "../db/index.js";
 import type { PriceBreakdown } from "../pricing/types.js";
 import type { ProcessQuoteEmailInput } from "./generate-quote.js";
@@ -15,13 +14,11 @@ vi.mock("../matching/match.js", () => ({ matchCatalog: mockMatchCatalog }));
 vi.mock("../pricing/quote-engine.js", () => ({ calculatePriceForProduct: mockCalculatePriceForProduct }));
 vi.mock("../draft/generate-draft.js", () => ({ generateDraftEmail: mockGenerateDraftEmail }));
 vi.mock("../pdf/generate-pdf.js", () => ({ generateQuotePdf: mockGenerateQuotePdf }));
-vi.mock("node:fs/promises", () => ({
-  mkdir: vi.fn().mockResolvedValue(undefined),
-  writeFile: vi.fn().mockResolvedValue(undefined),
-}));
+// Content store S3/MinIO mockato: putObject restituisce la chiave ricevuta (come il reale).
+const mockPutObject = vi.fn(async (key: string) => key);
+vi.mock("../storage/store.js", () => ({ putObject: mockPutObject }));
 
 const { processQuoteEmail } = await import("./generate-quote.js");
-const fsPromises = await import("node:fs/promises");
 
 const llmConfig = {
   primary: { provider: "groq", apiKey: "key", model: "llama-3.3-70b-versatile", baseURL: "https://api.groq.com/openai/v1" },
@@ -107,7 +104,7 @@ describe("processQuoteEmail", () => {
     const db = makeDb();
     const provider = makeProvider();
 
-    await processQuoteEmail(db, llmConfig, provider, "/data/attachments", input());
+    await processQuoteEmail(db, llmConfig, provider, input());
 
     expect(mockMatchCatalog).toHaveBeenCalledWith(db, expect.objectContaining({ descrizioneLibera: "Filtro aria" }), "ricambio");
     expect(mockCalculatePriceForProduct).toHaveBeenCalledWith(db, { prodottoId: 1, quantita: 1 });
@@ -122,15 +119,17 @@ describe("processQuoteEmail", () => {
     expect(db._set).toHaveBeenCalledWith(expect.objectContaining({ stato: "elaborato" }));
   });
 
-  it("salva il PDF su disco sotto attachmentsDir/preventivi/{casellaId}", async () => {
+  it("carica il PDF sul content store con chiave preventivi/{casellaId}/{numero}.pdf", async () => {
     const db = makeDb();
     const provider = makeProvider();
 
-    await processQuoteEmail(db, llmConfig, provider, "/data/attachments", input({ casellaId: 3 }));
+    await processQuoteEmail(db, llmConfig, provider, input({ casellaId: 3 }));
 
-    const expectedDir = path.join("/data/attachments", "preventivi", "3");
-    expect(fsPromises.mkdir).toHaveBeenCalledWith(expectedDir, { recursive: true });
-    expect(fsPromises.writeFile).toHaveBeenCalledWith(expect.stringContaining(expectedDir), Buffer.from("%PDF-1.4"));
+    expect(mockPutObject).toHaveBeenCalledWith(
+      expect.stringMatching(/^preventivi\/3\/\d{4}-\d{3}\.pdf$/),
+      Buffer.from("%PDF-1.4"),
+      "application/pdf",
+    );
   });
 
   it("riga senza match: crea comunque bozza mista e segna l'email in escalation", async () => {
@@ -138,7 +137,7 @@ describe("processQuoteEmail", () => {
     const db = makeDb();
     const provider = makeProvider();
 
-    await processQuoteEmail(db, llmConfig, provider, "/data/attachments", input());
+    await processQuoteEmail(db, llmConfig, provider, input());
 
     expect(mockCalculatePriceForProduct).not.toHaveBeenCalled();
     expect(provider.createDraft).toHaveBeenCalledTimes(1);
@@ -149,7 +148,7 @@ describe("processQuoteEmail", () => {
     const db = makeDb();
     const provider = makeProvider();
 
-    await processQuoteEmail(db, llmConfig, provider, "/data/attachments", input({ classe: "permuta" }));
+    await processQuoteEmail(db, llmConfig, provider, input({ classe: "permuta" }));
 
     expect(provider.createDraft).toHaveBeenCalledTimes(1);
     expect(db._set).toHaveBeenCalledWith(expect.objectContaining({ stato: "escalation" }));
@@ -159,7 +158,7 @@ describe("processQuoteEmail", () => {
     const db = makeDb();
     const provider = makeProvider();
 
-    await processQuoteEmail(db, llmConfig, provider, "/data/attachments", input({ classe: "preventivo_macchina" }));
+    await processQuoteEmail(db, llmConfig, provider, input({ classe: "preventivo_macchina" }));
 
     expect(mockMatchCatalog).toHaveBeenCalledWith(db, expect.anything(), "macchina");
   });

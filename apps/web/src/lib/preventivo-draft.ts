@@ -1,5 +1,3 @@
-import path from "node:path";
-import { mkdir, writeFile } from "node:fs/promises";
 import { eq } from "drizzle-orm";
 import type { Db } from "@ai-quotations/shared/db";
 import {
@@ -9,9 +7,8 @@ import {
 } from "@ai-quotations/shared/db";
 import { decryptCredential } from "@ai-quotations/shared/crypto";
 import { ImapMailProvider } from "@ai-quotations/shared/mail";
+import { putObject } from "@ai-quotations/shared/storage";
 import { composeQuoteEmail } from "./compose-quote-email";
-
-const ATTACHMENTS_DIR = process.env.ATTACHMENTS_DIR ?? "./data/attachments";
 
 // Provider IMAP per una casella (credenziali decifrate in memoria). null se non-IMAP o
 // parametri mancanti: in tal caso le operazioni sulla bozza sono no-op (regola d'oro 4).
@@ -58,10 +55,12 @@ export async function removeDraftFor(db: Db, preventivoId: number): Promise<void
 export async function regenerateDraftFor(db: Db, preventivoId: number): Promise<void> {
   const composed = await composeQuoteEmail(db, preventivoId);
 
-  const pdfDir = path.join(ATTACHMENTS_DIR, "preventivi", String(composed.casellaId));
-  await mkdir(pdfDir, { recursive: true });
-  const pdfPath = path.join(pdfDir, composed.pdfFilename);
-  await writeFile(pdfPath, composed.pdfBuffer);
+  // Content store S3/MinIO: pdf_path contiene la chiave dell'oggetto, non un path su disco.
+  const pdfPath = await putObject(
+    `preventivi/${composed.casellaId}/${composed.pdfFilename}`,
+    composed.pdfBuffer,
+    "application/pdf",
+  );
   await db.update(preventiviGenerati).set({ pdfPath }).where(eq(preventiviGenerati.id, preventivoId));
 
   // Sostituisce la bozza solo se ne esiste già una reale (evita di crearne su dati seed).

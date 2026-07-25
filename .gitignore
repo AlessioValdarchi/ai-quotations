@@ -27,9 +27,6 @@ pids/
 *.seed
 *.pid.lock
 
-# Allegati email scaricati (dati reali, mai committare)
-/data/attachments/
-
 # Cache risposte LLM (solo sviluppo)
 .cache/
 
@@ -56,6 +53,3 @@ docker-compose.override.yml
 # Playwright MCP snapshot/artefatti di test
 .playwright-mcp/
 page-2026*
-
-# Artefatti runtime del worker (PDF/allegati generati dalla pipeline)
-apps/worker/data/

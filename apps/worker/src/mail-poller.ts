@@ -1,6 +1,5 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { withRetry, withTimeout } from "@ai-quotations/shared";
+import { putObject } from "@ai-quotations/shared/storage";
 import { ImapMailProvider, type MailProviderConfig } from "@ai-quotations/shared/mail";
 import { classifyEmail, QUOTE_CLASSES } from "@ai-quotations/shared/classifier";
 import { processQuoteEmail } from "@ai-quotations/shared/pipeline";
@@ -50,7 +49,6 @@ async function pollCasella(
   pollerDb: PollerDb,
   db: Db,
   casella: CaselleRow,
-  attachmentsDir: string,
   llmConfig: LlmConfig,
   maxBodyChars: number,
 ): Promise<void> {
@@ -96,24 +94,26 @@ async function pollCasella(
 
       const attachments = await withRetry(() => provider.fetchAttachments(summary.id));
       for (const attachment of attachments) {
-        const dir = path.join(attachmentsDir, String(casella.id), String(inserted.id));
-        await mkdir(dir, { recursive: true });
         const filename = attachment.filename ?? `allegato-${Date.now()}`;
-        const filePath = path.join(dir, filename);
-        await writeFile(filePath, attachment.content);
+        // Content store S3/MinIO: la colonna path ora contiene la chiave dell'oggetto, non un path su disco.
+        const key = await putObject(
+          `allegati/${casella.id}/${inserted.id}/${filename}`,
+          attachment.content,
+          attachment.contentType,
+        );
 
         await pollerDb.insertAllegato({
           emailId: inserted.id,
           filename: attachment.filename,
           contentType: attachment.contentType,
           size: attachment.content.length,
-          path: filePath,
+          path: key,
         });
       }
 
       // Genera bozza+PDF e li scrive nei Drafts reali (T4.3) — sempre, anche in escalation
       // (righe irrisolte come "da verificare"), mai un invio (regola d'oro 2, solo APPEND).
-      await processQuoteEmail(db, llmConfig, provider, attachmentsDir, {
+      await processQuoteEmail(db, llmConfig, provider, {
         emailId: inserted.id,
         casellaId: casella.id,
         mittente: full.from.address,
@@ -145,7 +145,6 @@ async function pollCasella(
 export async function pollAllCaselle(
   pollerDb: PollerDb,
   db: Db,
-  attachmentsDir: string,
   llmConfig: LlmConfig,
   options: PollOptions = {},
 ): Promise<void> {
@@ -158,7 +157,7 @@ export async function pollAllCaselle(
     // non ferma le altre. Esito registrato per il badge Attiva/Sospesa/Errore del pannello admin.
     try {
       await withTimeout(
-        pollCasella(pollerDb, db, casella, attachmentsDir, llmConfig, maxBodyChars),
+        pollCasella(pollerDb, db, casella, llmConfig, maxBodyChars),
         casellaTimeoutMs,
         `casella "${casella.nome}" (id ${casella.id})`,
       );

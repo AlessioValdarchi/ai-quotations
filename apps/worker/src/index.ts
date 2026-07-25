@@ -11,7 +11,6 @@ const pollIntervalMs = pollIntervalMinutes * 60_000;
 // In sviluppo POLLING_ENABLED=false evita di bruciare quota LLM con un giro automatico ogni 5 min;
 // "Scansiona ora" (POST /scan) resta comunque disponibile per un giro on-demand.
 const pollingEnabled = process.env.POLLING_ENABLED !== "false";
-const attachmentsDir = process.env.ATTACHMENTS_DIR || "./data/attachments";
 const llmConfig = loadLlmConfigFromEnv(process.env);
 
 const pollOptions: PollOptions = {
@@ -34,7 +33,7 @@ const scanRunner = createScanRunner();
 // Un solo giro alla volta: sia il tick schedulato sia "Scansiona ora" passano dal lock condiviso.
 function runCycle() {
   return scanRunner.runIfIdle(async () => {
-    await pollAllCaselle(pollerDb, db, attachmentsDir, llmConfig, pollOptions);
+    await pollAllCaselle(pollerDb, db, llmConfig, pollOptions);
   });
 }
 
@@ -48,7 +47,7 @@ await startHealthServer(port, {
 });
 
 if (pollingEnabled) {
-  console.log(`Worker avviato, polling ogni ${pollIntervalMinutes} min su ${attachmentsDir}`);
+  console.log(`Worker avviato, polling ogni ${pollIntervalMinutes} min`);
   await runCycle().catch((err) => console.error("Errore nel ciclo di polling:", err));
   setInterval(() => {
     runCycle().catch((err) => console.error("Errore nel ciclo di polling:", err));

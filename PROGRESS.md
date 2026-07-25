@@ -5,7 +5,11 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultimo task completato:** T5.6 — Invio del preventivo (slice #1: **SMTP**). Macchina a stati
+**Ultima modifica:** Content store **MinIO** (S3-compatibile) per allegati email + PDF preventivi —
+sostituisce la scrittura su filesystem (che in dev finiva nei sorgenti). Verificato dal vivo (put/get
+reale, download route RBAC via HTTP). Vedi voce nel Log.
+
+**Ultimo task (piano) completato:** T5.6 — Invio del preventivo (slice #1: **SMTP**). Macchina a stati
 `bozza→approvato→inviato` idempotente, `MailSender`+`SmtpMailSender` (nodemailer + APPEND inviati),
 conferma con destinatario, rate limit, audit, SEND_ENABLED/redirect. **Invio reale verificato dal
 vivo** (email in [Gmail]/Posta inviata). Spec: `docs/superpowers/specs/2026-07-24-t5.6-invio-smtp-design.md`.
@@ -19,6 +23,54 @@ T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come d
 ---
 
 ## Log task
+
+### ✅ Modifica — Content store MinIO (S3) per allegati + PDF (fuori piano, richiesta utente) — 2026-07-25
+Gli allegati/PDF venivano scritti su filesystem: in Docker su volume `attachments_data`, ma in **dev
+locale** (`ATTACHMENTS_DIR=./data/attachments`) finivano **nei sorgenti** (`apps/worker/data/`). Scelto
+con l'utente (`AskUserQuestion`) un **object-store dedicato MinIO** (cambio stack approvato) al posto di
+soluzioni più leggere. Sviluppato in Opus (override utente), TDD. **262/262 test** (3 nuovi), `next build`
+verde, **verificato dal vivo E2E** (MinIO + Postgres reali, aws-sdk non mockato).
+
+**Scoperta contro-intuitiva:** il "recupero" lato byte **non esisteva** — l'invio **rigenera** il PDF dal
+DB ([compose-quote-email.ts](apps/web/src/lib/compose-quote-email.ts)), la dashboard mostrava solo i
+filename senza link. Quindi migrare le scritture era quasi tutto; il "recupero da modificare" è diventato
+**costruirlo** (route di download).
+
+**Nuovo:**
+- `packages/shared/src/storage/` (export `./storage`): client S3 lazy (MinIO via `S3_ENDPOINT`+path-style),
+  `putObject/getObject/deleteObject`, **bucket auto-creato lazy** (`ensureBucket`, no sidecar `mc`). Nessuna
+  interfaccia (una impl — ponytail). Dep `@aws-sdk/client-s3`. **La colonna `path`/`pdf_path` ora contiene
+  la chiave dell'oggetto, non un path su disco** (nessuna migrazione DB).
+- **3 scritture migrate** `writeFile`→`putObject`: allegati ([mail-poller.ts](apps/worker/src/mail-poller.ts),
+  chiave `allegati/{casella}/{email}/{file}`), PDF pipeline ([generate-quote.ts](packages/shared/src/pipeline/generate-quote.ts),
+  `preventivi/{casella}/{file}`), rigen PDF web ([preventivo-draft.ts](apps/web/src/lib/preventivo-draft.ts)).
+  Rimosso il parametro `attachmentsDir` (ora morto) da tutta la catena poller.
+- **Route download** `GET /api/allegati/[id]`: autenticata + **RBAC via `casellaScopeFilter`** (fail-closed
+  → 404 se casella non tua), **proxy** da S3 (no presigned URL, che scavalcherebbe l'RBAC). Filename allegati
+  ora **link di download** nella dashboard ([email/[id]/page.tsx](apps/web/src/app/email/[id]/page.tsx)).
+- **Infra:** service `minio` (:9000/:9001) + volume `minio_data` in compose; env `S3_*` su web+worker;
+  rimossi `attachments_data`/`ATTACHMENTS_DIR`; `@aws-sdk/client-s3` in `serverExternalPackages`; `.env.example`.
+
+**Verificato dal vivo:**
+- `ensureBucket` crea `attachments` al 1° put; 2 PDF residui migrati dai sorgenti a MinIO **round-trip
+  byte-identico** (68974B/71714B); `pdf_path` repuntato a chiave S3; healthcheck MinIO `mc ready local` healthy.
+- Route via HTTP (Auth.js reale + cookie): non-auth→**307**; admin→**200** (68974B, `application/pdf`,
+  `%PDF-1.4`, `Content-Disposition: attachment`); **operatore non assegnato→404** (RBAC fail-closed sulla route).
+
+**Debiti risolti:** file PDF rimossi dai sorgenti (`apps/worker/data/` cancellata); righe stale migrate;
+retrieval UI (link download); `.gitignore` ripulito (voci morte); `.env` locale con `S3_*`.
+
+**Debiti aperti:**
+- **Container `web`/`worker` = build vecchio (pre-MinIO)**: verifica su `next start` del build fresco +
+  MinIO/Postgres reali. Per stack in-container serve `docker compose up -d --build` (rischio OOM a 6GB → una
+  immagine per volta).
+- PDF preventivo archiviato su S3 ma **senza route di download** (esce via email/Drafts) — scelta, non debito.
+- `deleteObject` esiste ma **non chiamato** su elimina preventivo (il soft-delete conserva, come prima con i file).
+
+Test nuovi: 3 (storage: create-bucket/no-ricrea/getObject→Buffer). 2 test aggiornati (mail-poller, generate-quote:
+asseriscono `putObject`+chiave S3, non più `writeFile`).
+
+---
 
 ### ✅ Fix — Docker: stack completo funzionante (Puppeteer + onnxruntime) — 2026-07-25
 Le immagini web/worker erano ferme al build pre-T5.5 e, ricostruendole, saltavano fuori due

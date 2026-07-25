@@ -225,8 +225,8 @@ export const emailRicevute = pgTable(
   ],
 );
 
-// Allegati email: contenuto su volume Docker condiviso (worker scrive, web legge),
-// qui solo path + metadati (mai il blob nel DB).
+// Allegati email: contenuto sul content store S3/MinIO (worker scrive, web legge via download
+// route), qui solo la chiave dell'oggetto (colonna path) + metadati (mai il blob nel DB).
 export const allegatiEmail = pgTable("allegati_email", {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
   emailId: integer("email_id")

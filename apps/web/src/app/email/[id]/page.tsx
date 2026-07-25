@@ -48,8 +48,14 @@ export default async function EmailDetailPage({
             {email.corpo ?? "(nessun corpo)"}
           </div>
           {allegati.length > 0 ? (
-            <div style={{ marginTop: 12, fontSize: 13 }}>
-              Allegati: {allegati.map((a) => a.filename ?? `#${a.id}`).join(", ")}
+            <div style={{ marginTop: 12, fontSize: 13, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              <span style={{ color: "var(--text-muted)" }}>Allegati:</span>
+              {allegati.map((a) => (
+                // Download dal content store via route autenticata e filtrata per RBAC.
+                <a key={a.id} href={`/api/allegati/${a.id}`} className="badge badge-violet" style={{ textDecoration: "none" }}>
+                  {a.filename ?? `#${a.id}`}
+                </a>
+              ))}
             </div>
           ) : null}
         </div>

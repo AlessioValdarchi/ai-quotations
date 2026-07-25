@@ -1,7 +1,6 @@
-import path from "node:path";
-import { mkdir, writeFile } from "node:fs/promises";
 import { eq } from "drizzle-orm";
 import { emailRicevute, preventiviGenerati, righePreventivo, caselleEmail, type Db } from "../db/index.js";
+import { putObject } from "../storage/store.js";
 import { extractEmailData } from "../extraction/extract.js";
 import { matchCatalog } from "../matching/match.js";
 import type { MatchTarget, ProductMatch } from "../matching/types.js";
@@ -39,7 +38,6 @@ export async function processQuoteEmail(
   db: Db,
   llmConfig: LlmConfig,
   provider: MailProvider,
-  attachmentsDir: string,
   input: ProcessQuoteEmailInput,
 ): Promise<void> {
   const extracted = await extractEmailData(llmConfig, { subject: input.oggetto, body: input.corpo });
@@ -120,11 +118,9 @@ export async function processQuoteEmail(
     validitaGiorni: 30,
   });
 
-  const pdfDir = path.join(attachmentsDir, "preventivi", String(input.casellaId));
-  await mkdir(pdfDir, { recursive: true });
   const pdfFilename = `${numeroPreventivo}.pdf`;
-  const pdfPath = path.join(pdfDir, pdfFilename);
-  await writeFile(pdfPath, pdfBuffer);
+  // Content store S3/MinIO: la colonna pdf_path ora contiene la chiave dell'oggetto, non un path su disco.
+  const pdfPath = await putObject(`preventivi/${input.casellaId}/${pdfFilename}`, pdfBuffer, "application/pdf");
 
   await db
     .update(preventiviGenerati)

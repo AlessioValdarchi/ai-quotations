@@ -18,6 +18,26 @@ services:
     networks:
       - ai-quotations
 
+  minio:
+    image: minio/minio
+    container_name: ai-quotations-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minioadmin}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ai-quotations
+
   web:
     build:
       context: .
@@ -26,7 +46,12 @@ services:
     environment:
       NODE_ENV: ${NODE_ENV:-development}
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-ai_quotations}
-      ATTACHMENTS_DIR: /data/attachments
+      # Content store S3/MinIO per allegati + PDF (rete interna).
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin}
+      S3_BUCKET: ${S3_BUCKET:-attachments}
       AUTH_SECRET: ${AUTH_SECRET}
       AUTH_TRUST_HOST: "true"
       CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY}
@@ -40,11 +65,11 @@ services:
       WS_NO_BUFFER_UTIL: ${WS_NO_BUFFER_UTIL:-1}
     ports:
       - "3000:3000"
-    volumes:
-      - attachments_data:/data/attachments
     depends_on:
       postgres:
         condition: service_healthy
+      minio:
+        condition: service_started
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:3000/api/health"]
       interval: 10s
@@ -62,7 +87,12 @@ services:
       NODE_ENV: ${NODE_ENV:-development}
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-ai_quotations}
       WORKER_PORT: 3001
-      ATTACHMENTS_DIR: /data/attachments
+      # Content store S3/MinIO per allegati + PDF (rete interna).
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin}
+      S3_BUCKET: ${S3_BUCKET:-attachments}
       CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY}
       # Scheduler polling (T5.5). In produzione POLLING_ENABLED=true; default intervallo 5 min.
       POLLING_ENABLED: ${POLLING_ENABLED:-true}
@@ -79,11 +109,11 @@ services:
       LLM_FALLBACK_BASE_URL: ${LLM_FALLBACK_BASE_URL}
       # Forza il masking ws in JS (Puppeteer/PDF bozza): evita rotture native di bufferutil.
       WS_NO_BUFFER_UTIL: ${WS_NO_BUFFER_UTIL:-1}
-    volumes:
-      - attachments_data:/data/attachments
     depends_on:
       postgres:
         condition: service_healthy
+      minio:
+        condition: service_started
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:3001/health"]
       interval: 10s
@@ -94,7 +124,7 @@ services:
 
 volumes:
   postgres_data:
-  attachments_data:
+  minio_data:
 
 networks:
   ai-quotations:
