@@ -5,24 +5,77 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
-**Ultima modifica:** Content store **MinIO** (S3-compatibile) per allegati email + PDF preventivi —
-sostituisce la scrittura su filesystem (che in dev finiva nei sorgenti). Verificato dal vivo (put/get
-reale, download route RBAC via HTTP). Vedi voce nel Log.
+**Ultimo task (piano) completato:** **T1.2 — Gmail API** (adapter `MailProvider` + sender OAuth +
+fondazione OAuth). Provider `gmail` accanto a IMAP dietro le interfacce esistenti; credenziali OAuth
+come JSON cifrato nel campo `credenziali_cifrate` (no migrazione), inserite dal form admin. Unit test
+verdi (shared 209 · worker 28 · web 62 · build web verde), review whole-branch "Ready to merge".
+**⚠️ E2E live NON verificato** (serve OAuth client Google + refresh token via `pnpm gmail:authorize`).
+Spec: `docs/superpowers/specs/2026-07-25-t1.2-t1.3-oauth-gmail-graph-design.md`; piano:
+`docs/superpowers/plans/2026-07-25-t1.2-gmail-adapter.md`. Vedi voce nel Log.
 
-**Ultimo task (piano) completato:** T5.6 — Invio del preventivo (slice #1: **SMTP**). Macchina a stati
-`bozza→approvato→inviato` idempotente, `MailSender`+`SmtpMailSender` (nodemailer + APPEND inviati),
-conferma con destinatario, rate limit, audit, SEND_ENABLED/redirect. **Invio reale verificato dal
-vivo** (email in [Gmail]/Posta inviata). Spec: `docs/superpowers/specs/2026-07-24-t5.6-invio-smtp-design.md`.
-**Prossimo task previsto:** **T6.1** (versione installabile). In alternativa le slice #2/#3 dell'invio:
-**Gmail API (T1.2)** e **Microsoft Graph (T1.3)** con flusso OAuth — l'interfaccia `MailSender` è già
-pronta ad accoglierle. Nota: T5.4/T2.4/T2.5/T3.5 restano "innestabili dopo".
+**Modifica precedente (fuori piano):** Content store **MinIO** (S3) per allegati + PDF — verificato dal
+vivo (put/get reale, download route RBAC via HTTP). Vedi voce nel Log.
 
-T1.2/T1.3 (Gmail API / Microsoft Graph) restano rimandati dopo la Fase 4, come da piano
-("con T1.1 (IMAP) copri Gmail e quasi tutti i provider per la demo").
+**Prima di T1.2:** T5.6 — Invio del preventivo (slice #1: **SMTP**), invio reale verificato dal vivo.
+
+**Prossimo task previsto:** **T1.3 — Microsoft Graph** (riusa oauth/factory/builder di T1.2; aggiunge
+`graph-adapter` + `graph-sender` + token refresh-grant). Diff 3, piano dà Sonnet. In alternativa **T6.1**
+(versione installabile). Nota: T5.4/T2.4/T2.5/T3.5 restano "innestabili dopo".
 
 ---
 
 ## Log task
+
+### ✅ T1.2 — Adapter Gmail API (lettura + bozza + invio OAuth) — 2026-07-25
+Ripreso fuori ordine su tua richiesta (piano lo dava "innestabile dopo la Fase 4"). Sviluppato in Opus
+(tuo override; piano dava Sonnet per diff 3) con **Subagent-Driven Development**: brainstorming → spec →
+piano (7 task) → esecuzione con fresh subagent per task + review (spec+qualità) + fix loop, poi review
+whole-branch (Opus) = **Ready to merge**. Scope ampliato con te: **anche invio OAuth**, non solo il
+read/draft del piano base. **IMAP resta di prima classe e immutato** (copre Aruba/PEC/generic).
+
+**Componenti (commit `bd6a642`→`74d0cf6`):**
+- **Fondazione OAuth** (`packages/shared/src/mail/oauth.ts`): `GmailCredentialsSchema` (Zod),
+  `parseGmailCredentials`, `gmailClientFor` (OAuth2Client + refresh automatico via `google-auth-library`).
+- **`GmailMailProvider`** (`gmail-adapter.ts`): 6 metodi `MailProvider`. Filtri al fetch
+  (`is:unread newer_than:Nd` + `label:{cartella}` + `from:(whitelist)`), `\Seen`→removeLabel `UNREAD`,
+  allegati anche **inline** (`body.data` senza `attachmentId`), multi-destinatario nel `To`.
+- **Factory** (`create-provider.ts`): `createMailProvider(casella)` → imap|gmail, `microsoft`→throw
+  (T1.3), guard esaustività `never`. Poller (`mail-poller.ts`) ricablato sulla factory; rimosso il
+  vecchio `buildProviderConfig` + `decrypt-credentials.ts` morto.
+- **`GmailMailSender`** (`apps/web/src/lib/send/gmail-sender.ts`) + `build-mail-sender.ts`
+  (`buildMailSenderForPreventivo` sceglie SMTP|Gmail per provider, con guard `never`): invio via
+  `messages.send`, **Gmail salva da solo in Posta inviata** → niente APPEND. `send-quote.ts` (macchina
+  a stati, SEND_ENABLED/redirect) invariato: cambia solo il builder. **Regola d'oro 2 intatta.**
+- **MIME builder condiviso** (`mime.ts`) estratto da `imap-adapter.ts` (comportamento IMAP preservato,
+  18/18 test invariati).
+- **Form admin + service + testa-connessione** per `gmail`: credenziali OAuth serializzate in JSON e
+  cifrate in `credenziali_cifrate` (riuso macchina T5.2: cifra-in-create, mantieni-se-vuoto, mask-in-view);
+  **guard su cambio-provider** (rifiuta 400 se cambi provider senza reinserire le credenziali, entrambe le
+  direzioni); probe reale gmail (`getProfile`). Regola d'oro 4/7 rispettate (validazione JSON anche su update).
+- **Helper CLI** `gmail:authorize` (`gmail-authorize.ts`): consenso una-tantum → stampa il refresh token
+  da incollare nel form. Scope `gmail.modify`+`gmail.compose`+`gmail.send`.
+- Dep: `@googleapis/gmail` (non l'ombrello) + `google-auth-library`; entrambe in `serverExternalPackages`.
+
+**Criterio piano** ("stessa suite di T1.1 passa su Gmail API") → ✅ **a livello unit**: `GmailMailProvider`
+implementa lo stesso `MailProvider` con test che rispecchiano l'IMAP adapter. Test nuovi ~30; totale
+**shared 209 · worker 28 · web 62**, `next build` verde.
+
+**⚠️ E2E live NON verificato** (a differenza dei task precedenti): richiede il TUO setup — progetto Google
+Cloud + OAuth client + consent screen, refresh token via `pnpm --filter @ai-quotations/shared gmail:authorize`,
+poi casella `gmail` dal pannello. Senza, la verifica si ferma a unit + build.
+
+**Decisioni prese:** invio OAuth incluso nello scope (non solo read/draft); credenziali dal form admin
+(no consenso in-app/redirect — l'admin porta clientId/secret/refreshToken); `@googleapis/gmail` split;
+token Gmail via OAuth2Client auto-refresh (il `getAccessToken` a cache dello spec serve al path Graph, T1.3).
+
+**Debiti aperti:**
+- **Live OAuth non testato** (dipende dal setup Google dell'utente).
+- Minor deferiti: message-id Gmail = id interno, non header RFC `Message-ID`; `test-connection` gmail
+  `send.ok = read.ok` (ponytail, upgrade = probe drafts); `updateCasella` read-then-write non transazionale
+  (admin, bassa concorrenza); test hygiene (assert su arg OAuth2Client, branch addLabel invalido).
+- Container docker `web`/`worker` restano build pre-T1.2 (per stack aggiornato: `docker compose up -d --build`).
+
+---
 
 ### ✅ Modifica — Content store MinIO (S3) per allegati + PDF (fuori piano, richiesta utente) — 2026-07-25
 Gli allegati/PDF venivano scritti su filesystem: in Docker su volume `attachments_data`, ma in **dev
