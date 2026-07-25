@@ -29,4 +29,8 @@ describe("createMailProvider", () => {
     );
     expect(p).toEqual({ __gmail: true });
   });
+
+  it("provider imap senza host -> lancia", () => {
+    expect(() => createMailProvider({ ...base, provider: "imap", host: null, credenzialiCifrate: "enc:pw" } as never)).toThrow();
+  });
 });

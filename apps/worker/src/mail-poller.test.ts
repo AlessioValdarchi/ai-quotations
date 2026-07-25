@@ -3,7 +3,7 @@ import type { CaselleRow, PollerDb } from "./mail-poller-db.js";
 import type { LlmConfig } from "@ai-quotations/shared/llm";
 import type { Db } from "@ai-quotations/shared/db";
 
-// Chiave di test deterministica per la cifratura credenziali (decryptCredentials è ora reale).
+// Chiave di test deterministica per la cifratura credenziali.
 process.env.CREDENTIALS_ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString("base64");
 const { encryptCredential } = await import("@ai-quotations/shared/crypto");
 
