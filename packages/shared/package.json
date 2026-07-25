@@ -33,6 +33,7 @@
     "db:embed-catalog": "node --import tsx src/db/embed-catalog.ts",
     "db:dev-wire-test-casella": "node --import tsx src/db/dev-wire-test-casella.ts",
     "mail:verify-live": "node --import tsx src/mail/verify-live.ts",
+    "gmail:authorize": "node --import tsx src/mail/gmail-authorize.ts",
     "llm:verify-live": "node --env-file=../../.env --import tsx src/llm/verify-live.ts",
     "classifier:verify-accuracy": "node --env-file=../../.env --import tsx src/classifier/verify-accuracy-live.ts",
     "extraction:verify-accuracy": "node --env-file=../../.env --import tsx src/extraction/verify-accuracy-live.ts",
