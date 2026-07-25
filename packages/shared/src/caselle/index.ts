@@ -1,6 +1,7 @@
 export {
   CasellaCreateSchema,
   CasellaUpdateSchema,
+  CasellaConfigError,
   buildCasellaInsertValues,
   buildCasellaUpdateValues,
   toCasellaAdminView,

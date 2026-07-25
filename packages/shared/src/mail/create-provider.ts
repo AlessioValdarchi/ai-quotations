@@ -45,5 +45,9 @@ export function createMailProvider(casella: CasellaProviderRow): MailProvider {
       return new GmailMailProvider(parseGmailCredentials(decryptCredential(casella.credenzialiCifrate)), opts);
     case "microsoft":
       throw new Error("Provider microsoft non ancora supportato (T1.3)");
+    default: {
+      const _exhaustive: never = casella.provider;
+      throw new Error(`Provider non supportato: ${String(_exhaustive)}`);
+    }
   }
 }

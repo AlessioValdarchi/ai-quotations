@@ -149,6 +149,14 @@ describe("buildCasellaUpdateValues (keep-existing on empty credential)", () => {
     expect(v).not.toHaveProperty("credenzialiCifrate");
     expect(v.nome).toBe("x");
   });
+
+  it("rejects a gmail update with oauthRefreshToken but no oauthClientId (incomplete JSON, does not persist)", () => {
+    expect(() =>
+      buildCasellaUpdateValues(
+        CasellaUpdateSchema.parse({ provider: "gmail", oauthRefreshToken: "rt" }),
+      ),
+    ).toThrow();
+  });
 });
 
 describe("toCasellaAdminView (never leaks credentials)", () => {

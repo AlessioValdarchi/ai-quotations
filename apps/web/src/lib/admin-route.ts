@@ -27,6 +27,11 @@ export function adminRoute<T extends unknown[]>(handler: RouteHandler<T>): Route
       if (error instanceof Error && error.name === "ZodError") {
         return Response.json({ error: "Dati non validi" }, { status: 400 });
       }
+      // Guard di dominio dei service (es. cambio provider senza nuove credenziali): stesso
+      // confronto per nome, ma il messaggio è già in italiano e utile all'operatore.
+      if (error instanceof Error && error.name === "CasellaConfigError") {
+        return Response.json({ error: error.message }, { status: 400 });
+      }
       throw error;
     }
   };

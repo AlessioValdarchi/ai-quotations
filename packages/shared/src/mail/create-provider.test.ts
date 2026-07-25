@@ -33,4 +33,8 @@ describe("createMailProvider", () => {
   it("provider imap senza host -> lancia", () => {
     expect(() => createMailProvider({ ...base, provider: "imap", host: null, credenzialiCifrate: "enc:pw" } as never)).toThrow();
   });
+
+  it("provider fuori enum -> lancia (exhaustiveness guard)", () => {
+    expect(() => createMailProvider({ ...base, provider: "pop3" as never, credenzialiCifrate: "enc:pw" } as never)).toThrow();
+  });
 });

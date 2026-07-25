@@ -38,6 +38,18 @@ describe("adminRoute (guard admin + validazione)", () => {
     expect(res.status).toBe(400);
   });
 
+  it("translates a CasellaConfigError from the handler into 400 with its Italian message", async () => {
+    authMock.mockResolvedValue({ user: { id: 1, ruolo: "admin" } });
+    const handler = async () => {
+      throw Object.assign(new Error("Cambiando provider è obbligatorio reinserire le credenziali della casella"), {
+        name: "CasellaConfigError",
+      });
+    };
+    const res = await adminRoute(handler)(new Request("http://x"));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Cambiando provider è obbligatorio reinserire le credenziali della casella" });
+  });
+
   it("passes request and context args through to the handler", async () => {
     authMock.mockResolvedValue({ user: { id: 1, ruolo: "admin" } });
     const handler = vi.fn(async () => Response.json({ ok: true }));

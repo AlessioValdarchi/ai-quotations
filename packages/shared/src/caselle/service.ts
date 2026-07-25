@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { caselleEmail } from "../db/schema.js";
 import { encryptCredential } from "../crypto/credentials.js";
+import { GmailCredentialsSchema } from "../mail/oauth.js";
 
 // Input dal form admin. Credenziali in chiaro qui (arrivano dal form), cifrate prima di
 // toccare il DB. In update sono opzionali: vuoto/assente = "mantieni l'esistente".
@@ -58,6 +59,17 @@ export const CasellaUpdateSchema = z.object({
 
 export type CasellaCreate = z.infer<typeof CasellaCreateSchema>;
 export type CasellaUpdate = z.infer<typeof CasellaUpdateSchema>;
+
+// Errore di validazione "di dominio" (non Zod) sollevato dai guard del service, es. cambio
+// provider senza nuove credenziali. Nome dedicato così admin-route.ts lo può mappare a 400
+// (stesso pattern del confronto per nome usato per ZodError, instanceof non attraversa i confini
+// di package in modo affidabile).
+export class CasellaConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CasellaConfigError";
+  }
+}
 
 type CasellaRow = typeof caselleEmail.$inferSelect;
 
@@ -149,11 +161,19 @@ export function buildCasellaUpdateValues(
   const nuovaCredenziale =
     input.provider === "gmail" ? Boolean(input.oauthRefreshToken) : Boolean(input.credenzialeLettura);
   if (providerCambiato && !nuovaCredenziale) {
-    throw new Error("Cambiando provider è obbligatorio reinserire le credenziali della casella");
+    throw new CasellaConfigError("Cambiando provider è obbligatorio reinserire le credenziali della casella");
   }
   if (input.provider === "gmail") {
     if (input.oauthRefreshToken) {
-      out.credenzialiCifrate = encryptCredential(buildGmailCredentialJson(input));
+      // Valida la tripla assemblata prima di cifrare (regola d'oro 7, simmetrica al create che
+      // la valida via superRefine): un PATCH con solo oauthRefreshToken persisterebbe altrimenti
+      // un JSON incompleto che esplode più tardi in parseGmailCredentials.
+      const creds = GmailCredentialsSchema.parse({
+        clientId: input.oauthClientId,
+        clientSecret: input.oauthClientSecret,
+        refreshToken: input.oauthRefreshToken,
+      });
+      out.credenzialiCifrate = encryptCredential(JSON.stringify(creds));
     }
   } else if (input.credenzialeLettura) {
     out.credenzialiCifrate = encryptCredential(input.credenzialeLettura);
