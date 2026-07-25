@@ -329,7 +329,18 @@ function CasellaForm({
         </label>
         <label className="field">
           Provider
-          <select value={f.provider} onChange={(e) => set("provider", e.target.value as FormState["provider"])}>
+          <select
+            value={f.provider}
+            onChange={(e) => {
+              set("provider", e.target.value as FormState["provider"]);
+              // In modifica, cambiare provider invalida le credenziali salvate (blob del vecchio
+              // provider): forza il reinserimento (il server lo impone comunque, vedi service.ts).
+              if (!isNew) {
+                setReplaceLettura(true);
+                setReplaceInvio(true);
+              }
+            }}
+          >
             <option value="imap">IMAP</option>
             <option value="gmail">Gmail</option>
             <option value="microsoft">Outlook</option>

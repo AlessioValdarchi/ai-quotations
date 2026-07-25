@@ -114,6 +114,41 @@ describe("buildCasellaUpdateValues (keep-existing on empty credential)", () => {
       refreshToken: "rt2",
     });
   });
+
+  it("rejects a provider change (imap->gmail) with no fresh credentials", () => {
+    expect(() =>
+      buildCasellaUpdateValues(CasellaUpdateSchema.parse({ provider: "gmail" }), "imap"),
+    ).toThrow(/reinserire le credenziali/i);
+  });
+
+  it("rejects the reverse provider change (gmail->imap) with no fresh password", () => {
+    expect(() =>
+      buildCasellaUpdateValues(CasellaUpdateSchema.parse({ provider: "imap" }), "gmail"),
+    ).toThrow(/reinserire le credenziali/i);
+  });
+
+  it("provider change imap->gmail WITH oauth fields encrypts the new gmail JSON credential", () => {
+    const v = buildCasellaUpdateValues(
+      CasellaUpdateSchema.parse({
+        provider: "gmail",
+        oauthClientId: "id",
+        oauthClientSecret: "sec",
+        oauthRefreshToken: "rt",
+      }),
+      "imap",
+    );
+    expect(JSON.parse(decryptCredential(v.credenzialiCifrate as string))).toEqual({
+      clientId: "id",
+      clientSecret: "sec",
+      refreshToken: "rt",
+    });
+  });
+
+  it("allows a same-provider update with no fresh credentials (no false positive)", () => {
+    const v = buildCasellaUpdateValues(CasellaUpdateSchema.parse({ provider: "imap", nome: "x" }), "imap");
+    expect(v).not.toHaveProperty("credenzialiCifrate");
+    expect(v.nome).toBe("x");
+  });
 });
 
 describe("toCasellaAdminView (never leaks credentials)", () => {

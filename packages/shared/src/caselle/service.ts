@@ -132,8 +132,25 @@ export function buildCasellaInsertValues(input: CasellaCreate) {
 // Colonne credenziali incluse SOLO se è arrivata una nuova credenziale non vuota: assente/vuota
 // = non toccare la colonna, l'esistente resta (regola d'oro 4: mai riscriverla in chiaro/vuota).
 // Per gmail il trigger è oauthRefreshToken (il form invia sempre i 3 campi OAuth insieme).
-export function buildCasellaUpdateValues(input: CasellaUpdate): Record<string, unknown> {
+//
+// existingProvider: se il PATCH cambia provider (es. imap->gmail) SENZA fornire le nuove
+// credenziali, la regola "mantieni-se-vuoto" lascerebbe il blob del vecchio provider su una riga
+// del nuovo provider (config invalida, scoperta solo dopo al poll/test). Guardia server-side:
+// cambio provider => credenziali obbligatorie, altrimenti throw.
+export function buildCasellaUpdateValues(
+  input: CasellaUpdate,
+  existingProvider?: CasellaRow["provider"],
+): Record<string, unknown> {
   const out = scalarValues(input);
+  const providerCambiato =
+    input.provider !== undefined &&
+    existingProvider !== undefined &&
+    input.provider !== existingProvider;
+  const nuovaCredenziale =
+    input.provider === "gmail" ? Boolean(input.oauthRefreshToken) : Boolean(input.credenzialeLettura);
+  if (providerCambiato && !nuovaCredenziale) {
+    throw new Error("Cambiando provider è obbligatorio reinserire le credenziali della casella");
+  }
   if (input.provider === "gmail") {
     if (input.oauthRefreshToken) {
       out.credenzialiCifrate = encryptCredential(buildGmailCredentialJson(input));
@@ -194,7 +211,17 @@ export async function createCasella(db: Db, input: unknown): Promise<number> {
 
 export async function updateCasella(db: Db, id: number, input: unknown): Promise<void> {
   const parsed = CasellaUpdateSchema.parse(input);
-  const values = buildCasellaUpdateValues(parsed);
+  // Il provider esistente serve solo per la guardia "cambio provider": leggilo solo se il PATCH
+  // specifica un provider (il form lo invia sempre; una PATCH parziale senza provider lo omette).
+  let existingProvider: CasellaRow["provider"] | undefined;
+  if (parsed.provider !== undefined) {
+    const [existing] = await db
+      .select({ provider: caselleEmail.provider })
+      .from(caselleEmail)
+      .where(eq(caselleEmail.id, id));
+    existingProvider = existing?.provider;
+  }
+  const values = buildCasellaUpdateValues(parsed, existingProvider);
   if (Object.keys(values).length === 0) return;
   await db.update(caselleEmail).set(values).where(eq(caselleEmail.id, id));
 }
