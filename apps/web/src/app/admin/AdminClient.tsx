@@ -166,6 +166,9 @@ type FormState = {
   lookbackDays: string;
   whitelist: string;
   credenzialeLettura: string;
+  oauthClientId: string;
+  oauthClientSecret: string;
+  oauthRefreshToken: string;
   smtpHost: string;
   smtpPort: string;
   smtpSecure: boolean;
@@ -188,6 +191,9 @@ function initialForm(c: CasellaAdminView | null): FormState {
     lookbackDays: c?.lookbackDays != null ? String(c.lookbackDays) : "2",
     whitelist: c?.whitelistMittenti?.join(", ") ?? "",
     credenzialeLettura: "",
+    oauthClientId: "",
+    oauthClientSecret: "",
+    oauthRefreshToken: "",
     smtpHost: c?.smtpHost ?? "",
     smtpPort: c?.smtpPort != null ? String(c.smtpPort) : "465",
     smtpSecure: c?.smtpSecure ?? true,
@@ -219,7 +225,19 @@ function toBody(f: FormState, includeCreds: { lettura: boolean; invio: boolean }
     smtpUser: f.smtpUser || null,
     attiva: f.attiva,
   };
-  if (includeCreds.lettura && f.credenzialeLettura) body.credenzialeLettura = f.credenzialeLettura;
+  if (includeCreds.lettura) {
+    if (f.provider === "gmail") {
+      // Il form invia i 3 campi insieme: il service li tratta come una sola credenziale
+      // (JSON cifrato), "mantieni-se-vuoto" scatta su oauthRefreshToken.
+      if (f.oauthRefreshToken) {
+        body.oauthClientId = f.oauthClientId;
+        body.oauthClientSecret = f.oauthClientSecret;
+        body.oauthRefreshToken = f.oauthRefreshToken;
+      }
+    } else if (f.credenzialeLettura) {
+      body.credenzialeLettura = f.credenzialeLettura;
+    }
+  }
   if (includeCreds.invio && f.credenzialeInvio) body.credenzialeInvio = f.credenzialeInvio;
   return body;
 }
@@ -262,6 +280,9 @@ function CasellaForm({
         secure: f.secure,
         cartella: f.cartella,
         credenzialeLettura: f.credenzialeLettura,
+        oauthClientId: f.oauthClientId,
+        oauthClientSecret: f.oauthClientSecret,
+        oauthRefreshToken: f.oauthRefreshToken,
         smtpHost: f.smtpHost || null,
         smtpPort: f.smtpPort ? Number(f.smtpPort) : null,
         smtpSecure: f.smtpSecure,
@@ -320,75 +341,89 @@ function CasellaForm({
         </label>
       </section>
 
-      <fieldset style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 16, margin: 0 }}>
-        <legend style={{ padding: "0 8px", color: "var(--text-muted)", fontSize: 12, fontWeight: 600 }}>
-          Lettura (IMAP)
-        </legend>
-        <div style={grid3}>
-          <label className="field">
-            Host
-            <input value={f.host} onChange={(e) => set("host", e.target.value)} />
-          </label>
-          <label className="field">
-            Porta
-            <input value={f.port} onChange={(e) => set("port", e.target.value)} inputMode="numeric" />
-          </label>
-          <label className="field" style={{ alignSelf: "end" }}>
-            <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
-              <input type="checkbox" checked={f.secure} onChange={(e) => set("secure", e.target.checked)} /> TLS
-            </span>
-          </label>
-        </div>
-        <div style={{ marginTop: 12 }}>
-          <CredentialField
-            label="Password IMAP"
-            value={f.credenzialeLettura}
-            onChange={(v) => set("credenzialeLettura", v)}
-            replace={replaceLettura}
-            setReplace={setReplaceLettura}
-            isNew={isNew}
-          />
-        </div>
-      </fieldset>
+      {f.provider === "gmail" ? (
+        <fieldset style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 16, margin: 0 }}>
+          <legend style={{ padding: "0 8px", color: "var(--text-muted)", fontSize: 12, fontWeight: 600 }}>
+            Credenziali OAuth (Gmail)
+          </legend>
+          <p style={{ color: "var(--text-muted)", fontSize: 12, marginTop: 0 }}>
+            Gmail legge e invia con lo stesso client OAuth: nessun host/porta/SMTP da configurare.
+          </p>
+          <GmailCredentialFields f={f} set={set} replace={replaceLettura} setReplace={setReplaceLettura} isNew={isNew} />
+        </fieldset>
+      ) : (
+        <>
+          <fieldset style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 16, margin: 0 }}>
+            <legend style={{ padding: "0 8px", color: "var(--text-muted)", fontSize: 12, fontWeight: 600 }}>
+              Lettura (IMAP)
+            </legend>
+            <div style={grid3}>
+              <label className="field">
+                Host
+                <input value={f.host} onChange={(e) => set("host", e.target.value)} />
+              </label>
+              <label className="field">
+                Porta
+                <input value={f.port} onChange={(e) => set("port", e.target.value)} inputMode="numeric" />
+              </label>
+              <label className="field" style={{ alignSelf: "end" }}>
+                <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <input type="checkbox" checked={f.secure} onChange={(e) => set("secure", e.target.checked)} /> TLS
+                </span>
+              </label>
+            </div>
+            <div style={{ marginTop: 12 }}>
+              <CredentialField
+                label="Password IMAP"
+                value={f.credenzialeLettura}
+                onChange={(v) => set("credenzialeLettura", v)}
+                replace={replaceLettura}
+                setReplace={setReplaceLettura}
+                isNew={isNew}
+              />
+            </div>
+          </fieldset>
 
-      <fieldset style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 16, margin: 0 }}>
-        <legend style={{ padding: "0 8px", color: "var(--text-muted)", fontSize: 12, fontWeight: 600 }}>
-          Invio (SMTP)
-        </legend>
-        <div style={grid3}>
-          <label className="field">
-            Host SMTP
-            <input value={f.smtpHost} onChange={(e) => set("smtpHost", e.target.value)} />
-          </label>
-          <label className="field">
-            Porta SMTP
-            <input value={f.smtpPort} onChange={(e) => set("smtpPort", e.target.value)} inputMode="numeric" />
-          </label>
-          <label className="field" style={{ alignSelf: "end" }}>
-            <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
-              <input type="checkbox" checked={f.smtpSecure} onChange={(e) => set("smtpSecure", e.target.checked)} /> TLS
-            </span>
-          </label>
-          <label className="field">
-            Utente SMTP
-            <input value={f.smtpUser} onChange={(e) => set("smtpUser", e.target.value)} />
-          </label>
-          <label className="field">
-            Cartella inviati
-            <input value={f.cartellaInviati} onChange={(e) => set("cartellaInviati", e.target.value)} />
-          </label>
-        </div>
-        <div style={{ marginTop: 12 }}>
-          <CredentialField
-            label="Password SMTP"
-            value={f.credenzialeInvio}
-            onChange={(v) => set("credenzialeInvio", v)}
-            replace={replaceInvio}
-            setReplace={setReplaceInvio}
-            isNew={isNew}
-          />
-        </div>
-      </fieldset>
+          <fieldset style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 16, margin: 0 }}>
+            <legend style={{ padding: "0 8px", color: "var(--text-muted)", fontSize: 12, fontWeight: 600 }}>
+              Invio (SMTP)
+            </legend>
+            <div style={grid3}>
+              <label className="field">
+                Host SMTP
+                <input value={f.smtpHost} onChange={(e) => set("smtpHost", e.target.value)} />
+              </label>
+              <label className="field">
+                Porta SMTP
+                <input value={f.smtpPort} onChange={(e) => set("smtpPort", e.target.value)} inputMode="numeric" />
+              </label>
+              <label className="field" style={{ alignSelf: "end" }}>
+                <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <input type="checkbox" checked={f.smtpSecure} onChange={(e) => set("smtpSecure", e.target.checked)} /> TLS
+                </span>
+              </label>
+              <label className="field">
+                Utente SMTP
+                <input value={f.smtpUser} onChange={(e) => set("smtpUser", e.target.value)} />
+              </label>
+              <label className="field">
+                Cartella inviati
+                <input value={f.cartellaInviati} onChange={(e) => set("cartellaInviati", e.target.value)} />
+              </label>
+            </div>
+            <div style={{ marginTop: 12 }}>
+              <CredentialField
+                label="Password SMTP"
+                value={f.credenzialeInvio}
+                onChange={(v) => set("credenzialeInvio", v)}
+                replace={replaceInvio}
+                setReplace={setReplaceInvio}
+                isNew={isNew}
+              />
+            </div>
+          </fieldset>
+        </>
+      )}
 
       <fieldset style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 16, margin: 0 }}>
         <legend style={{ padding: "0 8px", color: "var(--text-muted)", fontSize: 12, fontWeight: 600 }}>
@@ -479,6 +514,57 @@ function CredentialField({
       {label}
       <input type="password" value={value} onChange={(e) => onChange(e.target.value)} autoComplete="new-password" />
     </label>
+  );
+}
+
+// Le 3 credenziali OAuth gmail sono cifrate insieme come un unico JSON (vedi service.ts):
+// in modifica restano mascherate finché non si clicca "Sostituisci", come CredentialField.
+function GmailCredentialFields({
+  f,
+  set,
+  replace,
+  setReplace,
+  isNew,
+}: {
+  f: FormState;
+  set: <K extends keyof FormState>(k: K, v: FormState[K]) => void;
+  replace: boolean;
+  setReplace: (v: boolean) => void;
+  isNew: boolean;
+}) {
+  if (!isNew && !replace) {
+    return (
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <span style={{ fontSize: 14, letterSpacing: 2 }}>••••••••</span>
+        <button className="btn" type="button" onClick={() => setReplace(true)}>Sostituisci</button>
+      </div>
+    );
+  }
+  return (
+    <div style={{ display: "grid", gap: 12, maxWidth: 360, marginTop: 12 }}>
+      <label className="field">
+        Client ID
+        <input value={f.oauthClientId} onChange={(e) => set("oauthClientId", e.target.value)} autoComplete="off" />
+      </label>
+      <label className="field">
+        Client secret
+        <input
+          type="password"
+          value={f.oauthClientSecret}
+          onChange={(e) => set("oauthClientSecret", e.target.value)}
+          autoComplete="new-password"
+        />
+      </label>
+      <label className="field">
+        Refresh token
+        <input
+          type="password"
+          value={f.oauthRefreshToken}
+          onChange={(e) => set("oauthRefreshToken", e.target.value)}
+          autoComplete="new-password"
+        />
+      </label>
+    </div>
   );
 }
 

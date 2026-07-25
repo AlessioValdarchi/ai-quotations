@@ -6,10 +6,15 @@ const imapClient = {
   logout: vi.fn(),
 };
 const smtpTransport = { verify: vi.fn() };
+const gmailUsers = { getProfile: vi.fn() };
 
 vi.mock("imapflow", () => ({ ImapFlow: vi.fn(() => imapClient) }));
 vi.mock("nodemailer", () => ({
   default: { createTransport: vi.fn(() => smtpTransport) },
+}));
+vi.mock("../mail/oauth.js", () => ({
+  gmailClientFor: vi.fn(() => ({ users: gmailUsers })),
+  parseGmailCredentials: (json: string) => JSON.parse(json),
 }));
 
 const { testCasellaConnection } = await import("./test-connection.js");
@@ -33,8 +38,8 @@ describe("testCasellaConnection", () => {
     smtpTransport.verify.mockResolvedValue(true);
   });
 
-  it("reports both checks as unsupported for non-imap providers, without hitting the network", async () => {
-    const res = await testCasellaConnection({ ...imapInput, provider: "gmail" });
+  it("reports both checks as unsupported for microsoft provider, without hitting the network", async () => {
+    const res = await testCasellaConnection({ ...imapInput, provider: "microsoft" });
     expect(res.read.ok).toBe(false);
     expect(res.send.ok).toBe(false);
     expect(imapClient.connect).not.toHaveBeenCalled();
@@ -73,5 +78,35 @@ describe("testCasellaConnection", () => {
     const res = await testCasellaConnection(imapInput);
     expect(res.read.ok).toBe(false);
     expect(res.read.error).toContain("auth failed");
+  });
+
+  it("provider gmail: read ok se getProfile risponde", async () => {
+    gmailUsers.getProfile.mockResolvedValue({ data: { emailAddress: "x@gmail.com" } });
+    const res = await testCasellaConnection({
+      provider: "gmail",
+      user: "x@gmail.com",
+      pass: '{"clientId":"i","clientSecret":"s","refreshToken":"r"}',
+    } as never);
+    expect(res.read.ok).toBe(true);
+    // send.ok = read.ok (nessun probe drafts.create/delete, vedi commento in test-connection.ts)
+    expect(res.send.ok).toBe(true);
+  });
+
+  it("provider gmail: read fallisce senza throw se getProfile rifiuta (credenziali invalide)", async () => {
+    gmailUsers.getProfile.mockRejectedValue(new Error("invalid_grant"));
+    const res = await testCasellaConnection({
+      provider: "gmail",
+      user: "x@gmail.com",
+      pass: '{"clientId":"i","clientSecret":"s","refreshToken":"r"}',
+    } as never);
+    expect(res.read.ok).toBe(false);
+    expect(res.read.error).toContain("invalid_grant");
+    expect(res.send.ok).toBe(false);
+  });
+
+  it("provider gmail: read fallisce senza throw se pass non è JSON valido", async () => {
+    const res = await testCasellaConnection({ provider: "gmail", user: "x@gmail.com", pass: "not-json" } as never);
+    expect(res.read.ok).toBe(false);
+    expect(gmailUsers.getProfile).not.toHaveBeenCalled();
   });
 });

@@ -1,9 +1,10 @@
 import { ImapFlow } from "imapflow";
 import nodemailer from "nodemailer";
+import { gmailClientFor, parseGmailCredentials } from "../mail/oauth.js";
 
-// "Testa connessione" (T5.2): verifica lettura IMAP e invio SMTP con credenziali GIÀ decifrate
-// (mai loggate). Non lancia mai: ogni check ritorna {ok,error}. Verifica sia lettura sia invio
-// (criterio piano), e fallisce in modo esplicito se mancano i parametri SMTP.
+// "Testa connessione" (T5.2 IMAP, T1.2 Gmail): verifica lettura/invio con credenziali GIÀ
+// decifrate (mai loggate). Non lancia mai: ogni check ritorna {ok,error}. Verifica sia lettura
+// sia invio (criterio piano), e fallisce in modo esplicito se mancano i parametri SMTP.
 export type TestConnectionInput = {
   provider: "imap" | "gmail" | "microsoft";
   host?: string | null;
@@ -70,11 +71,32 @@ async function checkSmtpSend(input: TestConnectionInput): Promise<CheckResult> {
   }
 }
 
+// provider='gmail': `input.pass` è il JSON {clientId,clientSecret,refreshToken} in chiaro
+// (il form/API lo compone dai campi oauth*, come per IMAP `pass` è la password in chiaro).
+async function checkGmailRead(input: TestConnectionInput): Promise<CheckResult> {
+  try {
+    const creds = parseGmailCredentials(input.pass);
+    const client = gmailClientFor(creds);
+    await client.users.getProfile({ userId: "me" });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: errMessage(e) };
+  }
+}
+
 export async function testCasellaConnection(
   input: TestConnectionInput,
 ): Promise<TestConnectionResult> {
+  if (input.provider === "gmail") {
+    const read = await checkGmailRead(input);
+    // ponytail: send.ok = read.ok invece di un probe drafts.create+delete. Stesso client/refresh
+    // token OAuth già verificato in lettura; evita di scrivere una bozza di prova nella casella
+    // reale solo per "Testa connessione". Upgrade: probe drafts.create+delete dedicato se emerge
+    // un caso con scope "readonly" separato da "compose".
+    return { read, send: read };
+  }
   if (input.provider !== "imap") {
-    const error = "Provider non ancora supportato per il test (Gmail/Outlook: T1.2/T1.3)";
+    const error = "Provider non ancora supportato per il test (Outlook: T1.3)";
     return { read: { ok: false, error }, send: { ok: false, error } };
   }
   return {

@@ -21,10 +21,24 @@ const validCreate = {
   credenzialeLettura: "imap-pw",
 };
 
+const validCreateGmail = {
+  nome: "Preventivi Gmail",
+  provider: "gmail" as const,
+  indirizzo: "x@gmail.com",
+  oauthClientId: "id",
+  oauthClientSecret: "sec",
+  oauthRefreshToken: "rt",
+};
+
 describe("CasellaCreateSchema", () => {
   it("requires a read credential on create", () => {
     expect(() => CasellaCreateSchema.parse({ ...validCreate, credenzialeLettura: "" })).toThrow();
     expect(() => CasellaCreateSchema.parse({ nome: "x", provider: "imap", indirizzo: "a@b.it" })).toThrow();
+  });
+
+  it("requires OAuth fields (not credenzialeLettura) when provider is gmail", () => {
+    expect(() => CasellaCreateSchema.parse({ nome: "x", provider: "gmail", indirizzo: "a@b.it" })).toThrow();
+    expect(() => CasellaCreateSchema.parse(validCreateGmail)).not.toThrow();
   });
 
   it("applies defaults (cartella, lookback, secure, attiva)", () => {
@@ -54,6 +68,12 @@ describe("buildCasellaInsertValues (encrypt on create)", () => {
     );
     expect(decryptCredential(withSend.credenzialiInvioCifrate!)).toBe("smtp-pw");
   });
+
+  it("provider gmail: serializza clientId/secret/refreshToken in JSON cifrato", async () => {
+    const row = buildCasellaInsertValues(CasellaCreateSchema.parse(validCreateGmail));
+    const decrypted = decryptCredential(row.credenzialiCifrate);
+    expect(JSON.parse(decrypted)).toEqual({ clientId: "id", clientSecret: "sec", refreshToken: "rt" });
+  });
 });
 
 describe("buildCasellaUpdateValues (keep-existing on empty credential)", () => {
@@ -72,6 +92,27 @@ describe("buildCasellaUpdateValues (keep-existing on empty credential)", () => {
   it("re-encrypts the credential when a new one is provided", () => {
     const v = buildCasellaUpdateValues(CasellaUpdateSchema.parse({ credenzialeLettura: "new-pw" }));
     expect(decryptCredential(v.credenzialiCifrate as string)).toBe("new-pw");
+  });
+
+  it("provider gmail: keeps existing credential when oauthRefreshToken is empty", () => {
+    const v = buildCasellaUpdateValues(CasellaUpdateSchema.parse({ provider: "gmail", nome: "Nuovo nome" }));
+    expect(v).not.toHaveProperty("credenzialiCifrate");
+  });
+
+  it("provider gmail: re-serializes and re-encrypts when new OAuth fields are provided", () => {
+    const v = buildCasellaUpdateValues(
+      CasellaUpdateSchema.parse({
+        provider: "gmail",
+        oauthClientId: "id2",
+        oauthClientSecret: "sec2",
+        oauthRefreshToken: "rt2",
+      }),
+    );
+    expect(JSON.parse(decryptCredential(v.credenzialiCifrate as string))).toEqual({
+      clientId: "id2",
+      clientSecret: "sec2",
+      refreshToken: "rt2",
+    });
   });
 });
 

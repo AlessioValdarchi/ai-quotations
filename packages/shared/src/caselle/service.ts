@@ -24,14 +24,33 @@ const baseFields = {
   smtpUser: z.string().min(1).nullish(),
   attiva: z.boolean().default(true),
   credenzialeInvio: z.string().nullish(),
+  // Gmail (T1.2): credenziale di lettura NON è una password ma un JSON {clientId,clientSecret,
+  // refreshToken} (vedi buildReadCredentialJson). Questi 3 campi arrivano in chiaro dal form.
+  oauthClientId: z.string().min(1).nullish(),
+  oauthClientSecret: z.string().min(1).nullish(),
+  oauthRefreshToken: z.string().min(1).nullish(),
 };
+
+// provider='gmail' -> credenziale OAuth obbligatoria al posto di credenzialeLettura (IMAP).
+function requireReadCredential(
+  val: { provider: string; credenzialeLettura?: string | null; oauthClientId?: string | null; oauthClientSecret?: string | null; oauthRefreshToken?: string | null },
+  ctx: z.RefinementCtx,
+) {
+  if (val.provider === "gmail") {
+    if (!val.oauthClientId || !val.oauthClientSecret || !val.oauthRefreshToken) {
+      ctx.addIssue({ code: "custom", message: "Credenziali OAuth Gmail mancanti", path: ["oauthRefreshToken"] });
+    }
+  } else if (!val.credenzialeLettura) {
+    ctx.addIssue({ code: "custom", message: "Credenziale di lettura mancante", path: ["credenzialeLettura"] });
+  }
+}
 
 export const CasellaCreateSchema = z.object({
   ...baseFields,
-  credenzialeLettura: z.string().min(1),
-});
+  credenzialeLettura: z.string().nullish(),
+}).superRefine(requireReadCredential);
 
-// Update: tutto opzionale (PATCH). credenzialeLettura opzionale (vuoto = mantieni).
+// Update: tutto opzionale (PATCH). credenzialeLettura/oauth* opzionali (vuoto = mantieni).
 export const CasellaUpdateSchema = z.object({
   ...baseFields,
   credenzialeLettura: z.string().nullish(),
@@ -83,10 +102,27 @@ function scalarValues(input: ScalarInput): Record<string, unknown> {
   return out;
 }
 
+// provider='gmail': la "credenziale di lettura" è il JSON {clientId,clientSecret,refreshToken}
+// (stessa forma di GmailCredentialsSchema in mail/oauth.ts) cifrato in credenzialiCifrate,
+// invece della password IMAP.
+function buildGmailCredentialJson(input: {
+  oauthClientId?: string | null;
+  oauthClientSecret?: string | null;
+  oauthRefreshToken?: string | null;
+}): string {
+  return JSON.stringify({
+    clientId: input.oauthClientId,
+    clientSecret: input.oauthClientSecret,
+    refreshToken: input.oauthRefreshToken,
+  });
+}
+
 export function buildCasellaInsertValues(input: CasellaCreate) {
+  const credenzialeLettura =
+    input.provider === "gmail" ? buildGmailCredentialJson(input) : (input.credenzialeLettura ?? "");
   return {
     ...scalarValues(input),
-    credenzialiCifrate: encryptCredential(input.credenzialeLettura),
+    credenzialiCifrate: encryptCredential(credenzialeLettura),
     credenzialiInvioCifrate: input.credenzialeInvio
       ? encryptCredential(input.credenzialeInvio)
       : null,
@@ -95,9 +131,14 @@ export function buildCasellaInsertValues(input: CasellaCreate) {
 
 // Colonne credenziali incluse SOLO se è arrivata una nuova credenziale non vuota: assente/vuota
 // = non toccare la colonna, l'esistente resta (regola d'oro 4: mai riscriverla in chiaro/vuota).
+// Per gmail il trigger è oauthRefreshToken (il form invia sempre i 3 campi OAuth insieme).
 export function buildCasellaUpdateValues(input: CasellaUpdate): Record<string, unknown> {
   const out = scalarValues(input);
-  if (input.credenzialeLettura) {
+  if (input.provider === "gmail") {
+    if (input.oauthRefreshToken) {
+      out.credenzialiCifrate = encryptCredential(buildGmailCredentialJson(input));
+    }
+  } else if (input.credenzialeLettura) {
     out.credenzialiCifrate = encryptCredential(input.credenzialeLettura);
   }
   if (input.credenzialeInvio) {
