@@ -18,7 +18,7 @@ import { visibleCasellaIds, type SessionUser } from "../../../lib/rbac";
 import { composeQuoteEmail } from "../../../lib/compose-quote-email";
 import { inviaPreventivo } from "../../../lib/send/send-quote";
 import { createSendDb } from "../../../lib/send/create-send-db";
-import { buildSmtpSenderForPreventivo } from "../../../lib/send/build-smtp-sender";
+import { buildMailSenderForPreventivo } from "../../../lib/send/build-mail-sender";
 
 async function currentUser(): Promise<SessionUser> {
   const s = await auth();
@@ -37,7 +37,7 @@ export async function inviaAction(preventivoId: number, emailId: number): Promis
       sendDb: createSendDb(db),
       visibleCasellaIds: await visibleCasellaIds(db, user),
       compose: () => composeQuoteEmail(db, preventivoId),
-      makeSender: () => buildSmtpSenderForPreventivo(db, preventivoId),
+      makeSender: () => buildMailSenderForPreventivo(db, preventivoId),
       sendEnabled: process.env.SEND_ENABLED === "true",
       redirectTo: process.env.SEND_REDIRECT_TO || undefined,
       rateLimitPerMin: Number(process.env.SEND_RATE_LIMIT_PER_MIN ?? 10),
