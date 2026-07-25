@@ -52,3 +52,10 @@ ehthumbs.db
 # Docker
 .env.docker
 docker-compose.override.yml
+
+# Playwright MCP snapshot/artefatti di test
+.playwright-mcp/
+page-2026*
+
+# Artefatti runtime del worker (PDF/allegati generati dalla pipeline)
+apps/worker/data/
