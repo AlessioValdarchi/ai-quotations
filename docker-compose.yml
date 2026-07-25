@@ -36,6 +36,8 @@ services:
       SEND_ENABLED: ${SEND_ENABLED:-false}
       SEND_REDIRECT_TO: ${SEND_REDIRECT_TO:-}
       SEND_RATE_LIMIT_PER_MIN: ${SEND_RATE_LIMIT_PER_MIN:-10}
+      # Forza il masking ws in JS (Puppeteer/PDF): evita rotture native di bufferutil.
+      WS_NO_BUFFER_UTIL: ${WS_NO_BUFFER_UTIL:-1}
     ports:
       - "3000:3000"
     volumes:
@@ -75,6 +77,8 @@ services:
       LLM_FALLBACK_API_KEY: ${LLM_FALLBACK_API_KEY}
       LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL}
       LLM_FALLBACK_BASE_URL: ${LLM_FALLBACK_BASE_URL}
+      # Forza il masking ws in JS (Puppeteer/PDF bozza): evita rotture native di bufferutil.
+      WS_NO_BUFFER_UTIL: ${WS_NO_BUFFER_UTIL:-1}
     volumes:
       - attachments_data:/data/attachments
     depends_on:
