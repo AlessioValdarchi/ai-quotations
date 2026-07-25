@@ -43,8 +43,7 @@ export async function buildMailSenderForPreventivo(db: Db, preventivoId: number)
     case "microsoft":
       throw new Error(`Invio per provider 'microsoft' non ancora supportato (T1.3)`);
 
-    case "imap":
-    default: {
+    case "imap": {
       if (!c.smtpHost || !c.smtpPort || !c.smtpUser || !c.credenzialiInvioCifrate) {
         throw new Error("Parametri SMTP mancanti sulla casella: configurali nel pannello admin");
       }
@@ -64,6 +63,13 @@ export async function buildMailSenderForPreventivo(db: Db, preventivoId: number)
         imapPass: decryptCredential(c.credenzialiCifrate),
         cartellaInviati: c.cartellaInviati,
       });
+    }
+
+    // Allowlist, non denylist: un 4° valore di provider aggiunto all'enum rompe la build qui
+    // (never), invece di finire silenziosamente nel branch SMTP.
+    default: {
+      const _exhaustive: never = c.provider;
+      throw new Error(`Provider non supportato per l'invio: ${String(_exhaustive)}`);
     }
   }
 }

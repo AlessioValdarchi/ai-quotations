@@ -67,6 +67,11 @@ describe("buildMailSenderForPreventivo", () => {
     await expect(buildMailSenderForPreventivo(db, 1)).rejects.toThrow(/microsoft/i);
   });
 
+  it("provider fuori enum -> fail-explicit, non ripiega su SMTP (allowlist)", async () => {
+    const db = dbForCasella({ ...imapRow, provider: "pop3" as never });
+    await expect(buildMailSenderForPreventivo(db, 1)).rejects.toThrow(/non supportato/i);
+  });
+
   it("preventivo/casella inesistente -> errore esplicito", async () => {
     const chain = { from: () => chain, innerJoin: () => chain, where: () => chain, limit: async () => [] } as never;
     const db = { select: () => chain } as never;
