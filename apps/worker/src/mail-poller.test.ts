@@ -18,8 +18,15 @@ const mockProvider = {
 const mockClassifyEmail = vi.fn();
 const mockProcessQuoteEmail = vi.fn().mockResolvedValue(undefined);
 
+// La factory reale rifiuta una casella IMAP senza host/port (usato dal test "isola l'errore
+// di una casella"): replichiamo qui quel controllo così il mock si comporta come il reale.
 vi.mock("@ai-quotations/shared/mail", () => ({
-  ImapMailProvider: vi.fn(() => mockProvider),
+  createMailProvider: vi.fn((casella: { provider: string; host: string | null; indirizzo: string }) => {
+    if (casella.provider === "imap" && !casella.host) {
+      throw new Error(`Casella IMAP senza host/port: ${casella.indirizzo}`);
+    }
+    return mockProvider;
+  }),
 }));
 
 vi.mock("@ai-quotations/shared/classifier", () => ({
@@ -38,7 +45,7 @@ vi.mock("@ai-quotations/shared/storage", () => ({
 }));
 
 const { pollAllCaselle } = await import("./mail-poller.js");
-const { ImapMailProvider } = await import("@ai-quotations/shared/mail");
+const { createMailProvider } = await import("@ai-quotations/shared/mail");
 
 // processQuoteEmail è mockato (testato a parte in generate-quote.test.ts) — qui serve solo
 // un riferimento Db qualunque da passare attraverso pollAllCaselle/pollCasella.
@@ -367,7 +374,7 @@ describe("pollAllCaselle", () => {
 
     await pollAllCaselle(db, fakeDb, llmConfig);
 
-    expect(ImapMailProvider).toHaveBeenCalledWith(
+    expect(createMailProvider).toHaveBeenCalledWith(
       expect.objectContaining({ cartellaDrafts: "[Gmail]/Bozze" }),
     );
   });

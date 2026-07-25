@@ -1,11 +1,10 @@
 import { withRetry, withTimeout } from "@ai-quotations/shared";
 import { putObject } from "@ai-quotations/shared/storage";
-import { ImapMailProvider, type MailProviderConfig } from "@ai-quotations/shared/mail";
+import { createMailProvider } from "@ai-quotations/shared/mail";
 import { classifyEmail, QUOTE_CLASSES } from "@ai-quotations/shared/classifier";
 import { processQuoteEmail } from "@ai-quotations/shared/pipeline";
 import type { LlmConfig } from "@ai-quotations/shared/llm";
 import type { Db } from "@ai-quotations/shared/db";
-import { decryptCredentials } from "./decrypt-credentials.js";
 import type { CaselleRow, PollerDb } from "./mail-poller-db.js";
 
 export interface PollOptions {
@@ -24,27 +23,6 @@ function capEmailBody(body: string | undefined, max: number): string | undefined
   return body.length > max ? body.slice(0, max) + "\n[...corpo troncato]" : body;
 }
 
-function buildProviderConfig(casella: CaselleRow): MailProviderConfig {
-  if (!casella.host || !casella.port) {
-    throw new Error(
-      `Casella "${casella.nome}" (id ${casella.id}): host/port mancanti (richiesti per provider IMAP)`,
-    );
-  }
-  return {
-    host: casella.host,
-    port: casella.port,
-    secure: casella.secure,
-    auth: {
-      user: casella.indirizzo,
-      pass: decryptCredentials(casella.credenzialiCifrate),
-    },
-    cartella: casella.cartella,
-    cartellaDrafts: casella.cartellaDrafts,
-    lookbackDays: casella.lookbackDays,
-    whitelistMittenti: casella.whitelistMittenti,
-  };
-}
-
 async function pollCasella(
   pollerDb: PollerDb,
   db: Db,
@@ -52,8 +30,7 @@ async function pollCasella(
   llmConfig: LlmConfig,
   maxBodyChars: number,
 ): Promise<void> {
-  const config = buildProviderConfig(casella);
-  const provider = new ImapMailProvider(config);
+  const provider = createMailProvider(casella);
 
   const summaries = await withRetry(() => provider.listUnread());
 
