@@ -5,6 +5,14 @@ e riparti dall'ultimo task. Piano completo: `docs/piano_sviluppo_agente_preventi
 
 ## Stato attuale
 
+**Ultima modifica (fuori piano):** **Corpo risposta editabile** nel dettaglio email — l'operatore
+vede/modifica la prosa del corpo; righe+totale restano dal DB (regola d'oro 1). Colonna
+`corpo_risposta` (migr. 0009), valorizzata dalla pipeline con la prosa LLM (chiude il debito T5.3).
+Commit `c43d6fa`. **Verifica dal vivo lato utente** (unit+build verdi). Vedi voce nel Log.
+Prima: due **fix Docker** — `.dockerignore` (context 977MB→~30MB + segreti fuori dall'immagine,
+`51d0deb`) e **Chromium in container** (`shm_size 512m` + `--disable-dev-shm-usage`, risolve il
+timeout di "Scansiona ora", `064ac9e`).
+
 **Ultimo task (piano) completato:** **T1.3 — Microsoft Graph** (Outlook/M365). Provider `microsoft`
 accanto a IMAP/Gmail dietro le interfacce esistenti: `GraphMailProvider` (raw fetch, **no SDK**) +
 `GraphMailSender`, refresh-token grant con cache in `oauth.ts`, factory/builder wired, form admin +
@@ -29,6 +37,57 @@ variabile). Tutti e tre i provider posta (imap/gmail/microsoft) ora presenti die
 ---
 
 ## Log task
+
+### ✅ Feature — Corpo risposta editabile nel dettaglio (fuori piano, richiesta utente) — 2026-07-26
+Sviluppato in Opus, TDD inline (task singolo, no SDD). L'operatore vede e modifica il **testo di
+accompagnamento** (prosa) del corpo email dal dettaglio preventivo. **Regola d'oro 1**: editabile SOLO
+la prosa (intro/note/chiusura); righe+totale generati dal DB e appesi in automatico, mai prezzi a mano.
+PDF sempre autoritativo. Decisione presa con l'utente (Opzione A via `AskUserQuestion`).
+
+**Componenti (commit `c43d6fa`):**
+- Colonna `preventivi_generati.corpo_risposta text` nullable (migrazione **0009**, applicata al DB).
+- `DraftEmail.prosa` esposta da `generateDraftEmail` (intro+chiusura, senza tabella prezzi).
+- `buildQuoteEmail(meta, righe, corpoProsa?)`: testo = prosa (o `DEFAULT_CORPO_RISPOSTA` se null) +
+  blocco prezzi dal DB. `composeQuoteEmail` legge e passa `corpo_risposta` → invio (T5.6) e rigen
+  bozza (T5.3) lo usano da soli.
+- Pipeline persiste `draft.prosa` in `corpo_risposta` alla creazione → **chiude il debito T5.3** (la
+  prosa LLM non si perde più su rigenerazione).
+- `updateCorpoRisposta` (RBAC `assertPreventivoVisibile`, blocco su stato `inviato`/`eliminato`, audit
+  `modifica_corpo_risposta`); wrapper action `updateCorpoRispostaAction` (ritorna messaggio, non lancia).
+- UI: `EditCorpoRisposta` (client) nel dettaglio — textarea editabile (bozza/approvato) o read-only
+  (inviato). Salva persiste; la bozza mailbox si allinea al prossimo invio/rigenerazione (come modifica
+  righe: non regenera al salvataggio, evita di accoppiare l'edit a Puppeteer).
+
+**Criterio** → ✅ **unit + build**: shared 232 · web 69 · `next build` verde. Test nuovi: prosa in
+draft, persist in pipeline, compose prosa/default (prezzi sempre dal DB), `updateCorpoRisposta` (persist
++ blocco inviato/eliminato). **⚠️ Verifica dal vivo nel browser lasciata all'utente.**
+
+**Debiti aperti:** bozza mailbox non auto-allineata al salvataggio testo (per scelta; si allinea a
+invio/rigen); preventivi seed con `corpo_risposta` NULL → template default (non backfillati).
+
+---
+
+### ✅ Fix — Docker: build context + Chromium in container — 2026-07-26
+Due fix all'infrastruttura Docker (a valle di T1.3, provando lo stack in container su una Docker VM da
+~2.8GB RAM):
+- **`.dockerignore`** (`51d0deb`): non escludeva `.cache` → il modello embeddings e5-small (~465MB in
+  `packages/shared/.cache` e `apps/worker/.cache`) finiva nel build context (977MB, 94s a trasferirlo) e
+  via `COPY . .` nell'immagine; inoltre `.env` (segreti) veniva cotto nell'immagine. Ora esclusi `.cache`,
+  `.env*` (tranne `.env.example`), `.superpowers`, `.claude`, `page-2026*`, `/data`. **Context 977MB→~30MB
+  (94s→3.6s), immagine web 4.87GB→3.42GB, nessun segreto.** A bassa RAM: costruire le immagini una alla
+  volta (`docker compose up --build` le fa in parallelo → OOM).
+- **Chromium/Puppeteer in container** (`064ac9e`): "Scansiona ora" andava in timeout perché nel worker
+  Chromium non partiva (`Timed out … waiting for the WS endpoint URL`). Causa: `/dev/shm` del container =
+  64MB (default) → Chromium crasha all'avvio → 30s persi per email → la casella sfora il timeout 120s e
+  `/scan` sfora il fetch web (120s). Fix: **`shm_size: 512m`** su worker+web (attivo senza rebuild,
+  verificato `LAUNCH OK Chrome/150`) + args `--disable-dev-shm-usage`/`--disable-gpu` in `generate-pdf.ts`
+  (durevole, effettivo al prossimo rebuild). `/scan` ora ritorna `{"status":"ran"}` pulito.
+
+**Debito aperto:** `/scan` è sincrono con timeout 120s (debito T5.5) — con una casella che ha *molte*
+email non lette può ancora sforare (non fatale: il worker prosegue, refresh dashboard). Da valutare
+202+async se dà fastidio.
+
+---
 
 ### ✅ T1.3 — Adapter Microsoft Graph (Outlook/M365) — 2026-07-25
 Sviluppato in Opus (tuo override; piano dava Sonnet per diff 3), TDD stretto, mirror della suite T1.2.
