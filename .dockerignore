@@ -6,3 +6,21 @@ dist
 **/dist
 .git
 *.log
+
+# Cache modello embeddings (multilingual-e5-small, ~465MB in packages/shared/.cache e
+# apps/worker/.cache): scaricato a runtime, mai nel build context né nell'immagine.
+.cache
+**/.cache
+
+# Segreti: mai copiati nell'immagine (il runtime li riceve da docker-compose environment).
+.env
+.env.*
+!.env.example
+
+# Artefatti/scratch non necessari al build.
+.superpowers
+.claude
+.playwright-mcp
+page-2026*
+/data
+/apps/worker/data
