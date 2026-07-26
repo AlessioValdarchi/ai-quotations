@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash",
+      "Edit",
+      "Read",
+      "Bash(echo \"EXIT:$?\")",
+      "Bash(sed -i 's/^- Task 5: pending/- Task 5: complete \\(commit aea489c, review clean; controller ran pnpm install to fix missing deps, no code fix needed\\)/' __TRACKED_VAR__/progress.md)",
+      "Bash(bash \"C:/Users/aless/.claude/plugins/cache/claude-plugins-official/superpowers/d884ae04edeb/skills/subagent-driven-development/scripts/task-brief\" docs/superpowers/plans/2026-07-22-mailprovider-imap.md 6)",
+      "Bash(bash \"C:/Users/aless/.claude/plugins/cache/claude-plugins-official/superpowers/d884ae04edeb/skills/subagent-driven-development/scripts/review-package\" aea489c a2939d2)",
+      "Bash(git check-ignore *)",
+      "Bash(node --env-file=../../.env --import tsx src/mail/verify-live.ts)",
+      "Bash(git worktree *)",
+      "Bash(rm -rf .claude/worktrees/t1.1-mailprovider-imap)",
+      "Bash(git branch *)",
+      "Bash(pnpm --filter @ai-quotations/shared db:migrate)",
+      "Bash(node --env-file=../../.env --import tsx src/db/dev-wire-test-casella.ts)",
+      "Bash(node --env-file=../../.env --import tsx -e ' *)",
+      "Bash(git stash *)"
+    ],
+    "additionalDirectories": [
+      "C:\\Users\\aless\\Documents\\Progetti\\ai-quotazioni\\.claude\\worktrees\\t1.1-mailprovider-imap\\packages\\shared\\src\\mail"
+    ]
+  }
+}
