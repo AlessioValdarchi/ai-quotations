@@ -43,6 +43,9 @@ services:
       context: .
       dockerfile: apps/web/Dockerfile
     container_name: ai-quotations-web
+    # /dev/shm ampio per Chromium/Puppeteer (rigenerazione bozza + PDF invio): il default 64MB
+    # lo fa crashare all'avvio.
+    shm_size: "512mb"
     environment:
       NODE_ENV: ${NODE_ENV:-development}
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-ai_quotations}
@@ -83,6 +86,8 @@ services:
       context: .
       dockerfile: apps/worker/Dockerfile
     container_name: ai-quotations-worker
+    # /dev/shm ampio per Chromium/Puppeteer (PDF preventivo nella pipeline): default 64MB → crash.
+    shm_size: "512mb"
     environment:
       NODE_ENV: ${NODE_ENV:-development}
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-ai_quotations}

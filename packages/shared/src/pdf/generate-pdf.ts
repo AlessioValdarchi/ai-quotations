@@ -3,13 +3,17 @@ import { renderQuotePdfHtml } from "./render-template.js";
 import type { QuotePdfInput } from "./types.js";
 
 // Singleton lazy: il browser va lanciato una sola volta per processo, non ad ogni PDF
-// (stesso pattern della pipeline embeddings in embed.ts). --no-sandbox serve per l'esecuzione
-// in container Docker senza privilegi elevati.
+// (stesso pattern della pipeline embeddings in embed.ts). Args container-safe:
+// --no-sandbox (esecuzione senza privilegi), --disable-dev-shm-usage (Chromium usa /tmp invece
+// del /dev/shm da 64MB del container, che a RAM bassa lo fa crashare all'avvio → "WS endpoint
+// URL" timeout), --disable-gpu (nessuna GPU in container).
 let browserPromise: Promise<Browser> | undefined;
 
 function getBrowser(): Promise<Browser> {
   if (!browserPromise) {
-    browserPromise = puppeteer.launch({ args: ["--no-sandbox"] });
+    browserPromise = puppeteer.launch({
+      args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
+    });
   }
   return browserPromise;
 }
