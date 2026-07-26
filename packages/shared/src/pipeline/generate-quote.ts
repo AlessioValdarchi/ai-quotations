@@ -124,7 +124,9 @@ export async function processQuoteEmail(
 
   await db
     .update(preventiviGenerati)
-    .set({ totale: totale.toFixed(2), pdfPath })
+    // corpoRisposta = prosa LLM (intro+chiusura, senza prezzi): è il corpo editabile dal dettaglio.
+    // La tabella prezzi viene riappesa dal DB in composizione (regola d'oro 1). Chiude il debito T5.3.
+    .set({ totale: totale.toFixed(2), pdfPath, corpoRisposta: draft.prosa })
     .where(eq(preventiviGenerati.id, preventivo.id));
 
   const { draftId } = await provider.createDraft({

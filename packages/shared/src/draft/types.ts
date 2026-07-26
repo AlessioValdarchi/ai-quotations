@@ -18,6 +18,9 @@ export interface DraftEmailInput {
 export interface DraftEmail {
   oggetto: string;
   corpo: string;
+  // Solo la prosa (introduzione + chiusura), senza la tabella prezzi: è il corpo editabile che
+  // l'operatore modifica dal dettaglio (la tabella viene riappesa dal DB in composizione).
+  prosa: string;
 }
 
 // Output LLM validato con Zod (regola d'oro 7): solo prosa, mai un prezzo (l'LLM non riceve

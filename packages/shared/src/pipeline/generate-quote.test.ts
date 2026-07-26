@@ -96,7 +96,7 @@ describe("processQuoteEmail", () => {
     });
     mockMatchCatalog.mockResolvedValue([makeMatch()]);
     mockCalculatePriceForProduct.mockResolvedValue(makePrezzo());
-    mockGenerateDraftEmail.mockResolvedValue({ oggetto: "RE: Preventivo", corpo: "corpo bozza" });
+    mockGenerateDraftEmail.mockResolvedValue({ oggetto: "RE: Preventivo", corpo: "corpo bozza", prosa: "prosa bozza" });
     mockGenerateQuotePdf.mockResolvedValue(Buffer.from("%PDF-1.4"));
   });
 
@@ -117,6 +117,8 @@ describe("processQuoteEmail", () => {
       }),
     );
     expect(db._set).toHaveBeenCalledWith(expect.objectContaining({ stato: "elaborato" }));
+    // Persiste la prosa LLM come corpo editabile (senza prezzi) — chiude il debito T5.3.
+    expect(db._set).toHaveBeenCalledWith(expect.objectContaining({ corpoRisposta: "prosa bozza" }));
   });
 
   it("carica il PDF sul content store con chiave preventivi/{casellaId}/{numero}.pdf", async () => {

@@ -12,6 +12,7 @@ import {
   aggiungiRiga,
   rimuoviRiga,
   assertPreventivoVisibile,
+  updateCorpoRisposta,
 } from "../../../lib/preventivo-actions";
 import { removeDraftFor, regenerateDraftFor } from "../../../lib/preventivo-draft";
 import { visibleCasellaIds, type SessionUser } from "../../../lib/rbac";
@@ -111,4 +112,19 @@ export async function aggiungiRigaAction(formData: FormData) {
 export async function rimuoviRigaAction(rigaId: number, emailId: number) {
   await rimuoviRiga(getDb(), await currentUser(), rigaId);
   revalidatePath(`/email/${emailId}`);
+}
+
+// Salva la prosa editabile del corpo email. Solo prosa (i prezzi restano dal DB, regola d'oro 1).
+// Non lancia al client: ritorna un messaggio da mostrare nella UI.
+export async function updateCorpoRispostaAction(formData: FormData): Promise<string> {
+  const preventivoId = Number(formData.get("preventivoId"));
+  const emailId = Number(formData.get("emailId"));
+  const testo = (formData.get("corpo") as string | null) ?? "";
+  try {
+    await updateCorpoRisposta(getDb(), await currentUser(), preventivoId, testo);
+    revalidatePath(`/email/${emailId}`);
+    return "Testo risposta salvato ✓";
+  } catch (e) {
+    return `Errore: ${e instanceof Error ? e.message : String(e)}`;
+  }
 }

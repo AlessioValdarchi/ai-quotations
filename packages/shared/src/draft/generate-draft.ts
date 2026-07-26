@@ -48,9 +48,11 @@ export async function generateDraftEmail(
 
   const { oggetto, introduzione, chiusura } = DraftLlmOutputSchema.parse(parsed);
   const tabellaPrezzi = renderPriceTable(input.righe);
+  const prosa = `${introduzione}\n\n${chiusura}`;
 
   return {
     oggetto,
     corpo: `${introduzione}\n\n${tabellaPrezzi}\n\n${chiusura}`,
+    prosa,
   };
 }

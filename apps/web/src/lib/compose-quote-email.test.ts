@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { buildQuoteEmail, type RigaInput, type PreventivoMeta } from "./compose-quote-email";
+import {
+  buildQuoteEmail,
+  DEFAULT_CORPO_RISPOSTA,
+  type RigaInput,
+  type PreventivoMeta,
+} from "./compose-quote-email";
 
 const meta: PreventivoMeta = {
   id: 4,
@@ -54,6 +59,22 @@ describe("buildQuoteEmail (composizione deterministica da DB)", () => {
     expect(text).toContain("Ricambio ignoto x1: da verificare");
     expect(text).toContain("Totale: € —");
     expect(pdfLines[0].prezzo).toBeUndefined();
+  });
+
+  it("usa il template default quando corpoProsa è null/vuoto", () => {
+    expect(buildQuoteEmail(meta, righe, null).text.startsWith(DEFAULT_CORPO_RISPOSTA)).toBe(true);
+    expect(buildQuoteEmail(meta, righe, "   ").text.startsWith(DEFAULT_CORPO_RISPOSTA)).toBe(true);
+  });
+
+  it("usa la prosa editabile dell'operatore ma tiene righe+totale dal DB (regola d'oro 1)", () => {
+    const prosa = "Gentile Rossi,\nle confermo la disponibilità.\nA presto.";
+    const { text } = buildQuoteEmail(meta, righe, prosa);
+    expect(text.startsWith(prosa)).toBe(true);
+    // I prezzi restano quelli del DB, appesi dopo la prosa, non digitati nella prosa.
+    expect(text).toContain("Stihl MS 170 (MS-001) x1: € 229.00");
+    expect(text).toContain("Totale: € 279.38");
+    // La prosa dell'operatore non contiene numeri di prezzo.
+    expect(prosa).not.toContain("229");
   });
 
   it("le righe PDF riflettono imponibile/netto dal DB (incluso lo sconto manuale)", () => {

@@ -35,14 +35,25 @@ export interface ComposedQuoteEmail extends QuoteEmailContent {
   casellaId: number;
 }
 
+// Prosa di default quando il preventivo non ha ancora un corpo_risposta salvato (es. dati seed).
+// Esportata così il dettaglio mostra lo stesso testo che verrebbe inviato.
+export const DEFAULT_CORPO_RISPOSTA =
+  "Gentile cliente,\n\nin allegato il preventivo aggiornato.\n\nCordiali saluti.";
+
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-// Composizione deterministica (nessun LLM): subject/corpo/righe PDF derivano SOLO dai valori in DB
-// (regola d'oro 1). Una riga senza importo resta "da verificare", mai un numero inventato.
+// Composizione deterministica (nessun LLM): subject/righe PDF/blocco prezzi derivano SOLO dai valori
+// in DB (regola d'oro 1). Una riga senza importo resta "da verificare", mai un numero inventato.
+// `corpoProsa` è la prosa editabile dall'operatore (intro/note/chiusura, senza prezzi): la tabella
+// righe+totale viene riappesa dal DB in automatico. null/vuoto => template default.
 // Condivisa da rigenerazione bozza (T5.3) e invio (T5.6) per non far divergere i due testi.
-export function buildQuoteEmail(meta: PreventivoMeta, righe: RigaInput[]): QuoteEmailContent {
+export function buildQuoteEmail(
+  meta: PreventivoMeta,
+  righe: RigaInput[],
+  corpoProsa?: string | null,
+): QuoteEmailContent {
   const numeroPreventivo = `${new Date(meta.createdAt).getFullYear()}-${String(meta.id).padStart(3, "0")}`;
 
   const pdfLines: QuotePdfLine[] = righe.map((r) => {
@@ -71,7 +82,10 @@ export function buildQuoteEmail(meta: PreventivoMeta, righe: RigaInput[]): Quote
   const righeText = righe
     .map((r) => `- ${r.descrizione} x${r.quantita}: ${r.imponibile != null ? `€ ${r.imponibile}` : "da verificare"}`)
     .join("\n");
-  const text = `Gentile cliente,\n\nin allegato il preventivo aggiornato.\n\n${righeText}\n\nTotale: € ${meta.totale ?? "—"}\n\nCordiali saluti.`;
+  // Prosa editabile (o default) + blocco prezzi generato dal DB (regola d'oro 1: mai prezzi a mano).
+  const prosa = corpoProsa?.trim() ? corpoProsa : DEFAULT_CORPO_RISPOSTA;
+  const bloccoPrezzi = `${righeText}\n\nTotale: € ${meta.totale ?? "—"}`;
+  const text = `${prosa}\n\n${bloccoPrezzi}`;
 
   return {
     to: meta.mittente,
@@ -93,6 +107,7 @@ export async function composeQuoteEmail(db: Db, preventivoId: number): Promise<C
       casellaId: emailRicevute.casellaId,
       mittente: emailRicevute.mittente,
       createdAt: preventiviGenerati.createdAt,
+      corpoRisposta: preventiviGenerati.corpoRisposta,
     })
     .from(preventiviGenerati)
     .innerJoin(emailRicevute, eq(preventiviGenerati.emailId, emailRicevute.id))
@@ -109,6 +124,7 @@ export async function composeQuoteEmail(db: Db, preventivoId: number): Promise<C
   const content = buildQuoteEmail(
     { id: p.id, createdAt: p.createdAt, totale: p.totale, mittente: p.mittente },
     righe,
+    p.corpoRisposta,
   );
 
   const pdfBuffer = await generateQuotePdf({

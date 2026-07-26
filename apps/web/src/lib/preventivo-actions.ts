@@ -120,6 +120,33 @@ export async function ripristinaPreventivo(
   await audit(db, user, preventivoId, "ripristinato");
 }
 
+// Aggiorna la prosa editabile del corpo email. Regola d'oro 1: si tocca SOLO la prosa (intro/note/
+// chiusura), righe+totale restano generati dal DB in composizione. Bloccata su stato terminale
+// (inviato) e su eliminato. La bozza mailbox si allinea al prossimo invio/rigenerazione, dove
+// composeQuoteEmail rilegge corpo_risposta (stesso pattern di modifica righe: persiste, non regenera).
+export async function updateCorpoRisposta(
+  db: Db,
+  user: SessionUser,
+  preventivoId: number,
+  testo: string,
+): Promise<void> {
+  await assertPreventivoVisibile(db, user, preventivoId);
+  const [p] = await db
+    .select({ stato: preventiviGenerati.stato })
+    .from(preventiviGenerati)
+    .where(eq(preventiviGenerati.id, preventivoId))
+    .limit(1);
+  if (!p) throw new Error("Preventivo inesistente");
+  if (p.stato === "inviato" || p.stato === "eliminato") {
+    throw new Error(`Testo non modificabile: preventivo ${p.stato}`);
+  }
+  await db
+    .update(preventiviGenerati)
+    .set({ corpoRisposta: testo })
+    .where(eq(preventiviGenerati.id, preventivoId));
+  await audit(db, user, preventivoId, "modifica_corpo_risposta");
+}
+
 async function recomputeTotale(db: Db, preventivoId: number): Promise<void> {
   const righe = await db
     .select({ imponibile: righePreventivo.imponibile })

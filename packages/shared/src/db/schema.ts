@@ -248,6 +248,10 @@ export const preventiviGenerati = pgTable("preventivi_generati", {
   stato: statoPreventivoEnum().notNull().default("bozza"),
   totale: numeric({ precision: 10, scale: 2 }),
   pdfPath: text("pdf_path"),
+  // Prosa editabile del corpo email (intro/note/chiusura). L'operatore la modifica dal dettaglio;
+  // righe+totale restano generati dal DB e appesi in automatico (regola d'oro 1, mai prezzi a mano).
+  // null = usa il template default. Alla creazione la valorizza la pipeline con la prosa LLM (T4.1).
+  corpoRisposta: text("corpo_risposta"),
   // Riferimento della bozza scritta nei Drafts della casella (T4.3): serve a T5.3 per
   // sostituirla su modifica e rimuoverla su eliminazione. null se non esiste una bozza reale.
   draftUid: varchar("draft_uid", { length: 128 }),

@@ -76,6 +76,12 @@ describe("generateDraftEmail", () => {
     expect(draft.corpo).toContain("Filtro aria (FA-002)");
     expect(draft.corpo).toContain("€10.45");
     expect(draft.corpo).toContain("Restiamo a disposizione");
+
+    // prosa = solo intro + chiusura (corpo editabile), senza tabella/prezzi (regola d'oro 1).
+    expect(draft.prosa).toContain("Gentile Mario Rossi");
+    expect(draft.prosa).toContain("Restiamo a disposizione");
+    expect(draft.prosa).not.toContain("€10.45");
+    expect(draft.prosa).not.toContain("Filtro aria (FA-002)");
   });
 
   it("non invia mai cifre di prezzo nel prompt all'LLM (regola d'oro 1)", async () => {

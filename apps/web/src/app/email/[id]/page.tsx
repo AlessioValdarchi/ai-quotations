@@ -6,6 +6,8 @@ import { getEmailDetail, ForbiddenCasella } from "../../../lib/dashboard-data";
 import { approvaAction, eliminaAction } from "./actions";
 import { ModificaRighe } from "./ModificaRighe";
 import { InviaButton } from "./InviaButton";
+import { EditCorpoRisposta } from "./EditCorpoRisposta";
+import { DEFAULT_CORPO_RISPOSTA } from "../../../lib/compose-quote-email";
 
 export default async function EmailDetailPage({
   params,
@@ -101,6 +103,17 @@ export default async function EmailDetailPage({
               </table>
               <div style={{ textAlign: "right", fontWeight: 700, marginTop: 8 }}>
                 Totale: {preventivo.totale ? `€ ${preventivo.totale}` : "—"}
+              </div>
+
+              {/* Testo risposta: prosa editabile (i prezzi restano dal DB, regola d'oro 1) */}
+              <div style={{ marginTop: 16 }}>
+                <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>Testo risposta</h3>
+                <EditCorpoRisposta
+                  preventivoId={preventivo.id}
+                  emailId={email.id}
+                  corpo={preventivo.corpoRisposta ?? DEFAULT_CORPO_RISPOSTA}
+                  readOnly={preventivo.stato === "inviato"}
+                />
               </div>
 
               {/* Modifica righe (ricalcolo deterministico T3.3) */}

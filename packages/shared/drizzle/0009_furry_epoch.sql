@@ -1,0 +1,1 @@
+ALTER TABLE "preventivi_generati" ADD COLUMN "corpo_risposta" text;
