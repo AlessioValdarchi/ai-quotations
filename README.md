@@ -19,19 +19,20 @@ System che legge più caselle email, classifica le richieste, estrae i dati, cal
    docker compose exec web pnpm --filter @ai-quotations/shared db:migrate
    ```
 
-3. Per usare i dati e l'account demo su un database locale nuovo, esegui il seed.
+### Caricare il listino di test
 
-   ```powershell
-   docker compose exec web pnpm --filter @ai-quotations/shared db:seed
-   ```
+Per caricare i dati demo per la prima volta nel PostgreSQL di Docker Compose, esegui questi comandi da `ai-quotations` dopo aver avviato i container e applicato le migrazioni. I dati sono salvati nel volume `postgres_data` e persistono se riavvii o ricrei il container.
 
-4. Dopo aver caricato il listino, indicizza i prodotti per consentire la ricerca per marca, modello e descrizione. Ripeti il comando quando aggiungi prodotti.
+```powershell
+docker compose exec web pnpm --filter @ai-quotations/shared db:seed
+docker compose exec worker pnpm --filter @ai-quotations/shared db:embed-catalog
+```
 
-   ```powershell
-   docker compose exec worker pnpm --filter @ai-quotations/shared db:embed-catalog
-   ```
+`db:seed` carica i 110 prodotti demo (30 macchine e 80 ricambi), le compatibilità, i clienti e gli account demo. Se la tabella `clienti` contiene già record, lo script salta il caricamento.
 
-5. Apri la [dashboard](http://localhost:3000) e accedi con `admin@rivenditore-test.it` e password `admin-demo`. Lo stato del web è disponibile su [`/api/health`](http://localhost:3000/api/health). Per verificare anche il worker dalla rete Docker, usa `docker compose ps`.
+`db:embed-catalog` indicizza i prodotti privi di indice e abilita la ricerca per marca, modello e descrizione. Ripeti il comando quando aggiungi prodotti.
+
+Apri la [dashboard](http://localhost:3000) e accedi con `admin@rivenditore-test.it` e password `admin-demo`. Lo stato del web è disponibile su [`/api/health`](http://localhost:3000/api/health). Per verificare anche il worker dalla rete Docker, usa `docker compose ps`.
 
 Per eseguire i test in locale, installa le dipendenze con `pnpm install` ed esegui `pnpm -r test`.
 
