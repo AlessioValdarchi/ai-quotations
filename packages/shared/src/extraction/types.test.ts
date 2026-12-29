@@ -7,8 +7,11 @@ describe("extraction Zod schemas", () => {
     expect(result.quantita).toBe(1);
   });
 
-  it("ExtractedEmailDataSchema requires prodotti and urgente", () => {
-    expect(() => ExtractedEmailDataSchema.parse({ prodotti: [] })).toThrow();
+  it("ExtractedEmailDataSchema defaults an omitted urgente to false", () => {
+    expect(ExtractedEmailDataSchema.parse({ prodotti: [] }).urgente).toBe(false);
+    expect(ExtractedEmailDataSchema.parse({ prodotti: [], urgente: true }).urgente).toBe(true);
+    expect(() => ExtractedEmailDataSchema.parse({ prodotti: [], urgente: "false" })).toThrow();
+    expect(() => ExtractedEmailDataSchema.parse({})).toThrow();
   });
 
   it("ExtractedEmailDataSchema normalizes explicit null optional fields to undefined (Groq returns null, not omission)", () => {

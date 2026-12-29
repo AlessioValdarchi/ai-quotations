@@ -37,7 +37,9 @@ export function renderQuotePdfHtml(input: QuotePdfInput): string {
 <meta charset="utf-8" />
 <style>
   body { font-family: Arial, sans-serif; font-size: 12px; color: #222; padding: 32px; }
-  .logo-placeholder { font-weight: bold; font-size: 18px; margin-bottom: 16px; }
+  .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; color: #173d2b; }
+  .brand svg { display: block; flex: none; }
+  .brand-name { font-size: 18px; font-weight: bold; letter-spacing: -0.02em; }
   table { width: 100%; border-collapse: collapse; margin: 16px 0; }
   th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: left; }
   .totale { text-align: right; font-weight: bold; margin-top: 8px; }
@@ -45,7 +47,15 @@ export function renderQuotePdfHtml(input: QuotePdfInput): string {
 </style>
 </head>
 <body>
-  <div class="logo-placeholder">[Logo rivenditore]</div>
+  <header class="brand">
+    <svg aria-hidden="true" width="40" height="40" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+      <rect width="48" height="48" rx="11" fill="#173d2b" />
+      <path d="M37 9c-9 0-16 4-17 13 9 0 16-4 17-13Z" fill="#b9d479" />
+      <path d="M11 28c6-3 13-3 19 0M11 34c9-4 17-4 26 0M19 39c6-2 12-2 18 0"
+        fill="none" stroke="#f3f6e8" stroke-width="2.2" stroke-linecap="round" />
+    </svg>
+    <span class="brand-name">AI Quotations</span>
+  </header>
   <h1>Preventivo ${input.numeroPreventivo}</h1>
   <p>Data: ${input.data}</p>
   <p>Cliente: ${input.clienteNome ?? "(non specificato)"}</p>

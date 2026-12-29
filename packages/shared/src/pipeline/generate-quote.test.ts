@@ -67,7 +67,8 @@ function makeDb() {
   const selectWhere = vi.fn(() => ({ limit: selectLimit }));
   const selectFrom = vi.fn(() => ({ where: selectWhere }));
   const select = vi.fn(() => ({ from: selectFrom }));
-  return { insert, update, select, _set: set, _setWhere: setWhere, _insertReturning: insertReturning } as unknown as Db & {
+  return { insert, update, select, _values: values, _set: set, _setWhere: setWhere, _insertReturning: insertReturning } as unknown as Db & {
+    _values: typeof values;
     _set: typeof set;
     _setWhere: typeof setWhere;
     _insertReturning: typeof insertReturning;
@@ -132,6 +133,30 @@ describe("processQuoteEmail", () => {
       Buffer.from("%PDF-1.4"),
       "application/pdf",
     );
+  });
+
+  it("usa il nome di catalogo anche quando l'estrazione restituisce il corpo dell'email", async () => {
+    const corpo = "Buongiorno, vorrei un preventivo per Oleo-Mac GS 350. Cordiali saluti.";
+    mockExtractEmailData.mockResolvedValue({
+      prodotti: [{ descrizioneLibera: corpo, quantita: 1 }],
+      urgente: false,
+    });
+    mockMatchCatalog.mockResolvedValue([{
+      ...makeMatch("MS-006"),
+      prodotto: { id: 1, codice: "MS-006", marca: "Oleo-Mac", modello: "GS 350", descrizione: "Motosega" },
+    }]);
+    const db = makeDb();
+    const descrizione = "Oleo-Mac GS 350 (MS-006)";
+
+    await processQuoteEmail(db, llmConfig, makeProvider(), input({ corpo, classe: "preventivo_macchina" }));
+
+    expect(db._values).toHaveBeenCalledWith([expect.objectContaining({ descrizione })]);
+    expect(mockGenerateQuotePdf).toHaveBeenCalledWith(expect.objectContaining({
+      righe: [expect.objectContaining({ descrizione })],
+    }));
+    expect(mockGenerateDraftEmail).toHaveBeenCalledWith(llmConfig, expect.objectContaining({
+      righe: [expect.objectContaining({ descrizioneLibera: "Oleo-Mac GS 350", codiceRisolto: "MS-006" })],
+    }));
   });
 
   it("riga senza match: crea comunque bozza mista e segna l'email in escalation", async () => {

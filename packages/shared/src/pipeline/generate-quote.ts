@@ -54,12 +54,20 @@ export async function processQuoteEmail(
     const prezzo: PriceBreakdown | undefined = match
       ? await calculatePriceForProduct(db, { prodottoId: match.prodotto.id, quantita: linea.quantita })
       : undefined;
+    const prodotto = match?.prodotto;
+    const nomeProdotto = prodotto
+      ? [prodotto.marca, prodotto.modello].filter(Boolean).join(" ").trim()
+        || prodotto.descrizione?.trim()
+        || prodotto.codice
+      : linea.descrizioneLibera;
+    const codiceRisolto = prodotto?.codice === nomeProdotto ? undefined : prodotto?.codice;
+    const descrizione = codiceRisolto ? `${nomeProdotto} (${codiceRisolto})` : nomeProdotto;
 
     righeOutcome.push({ descrizioneLibera: linea.descrizioneLibera, match, prezzo });
     righeInsert.push({
       preventivoId: 0, // valorizzato dopo l'insert del preventivo
       prodottoId: match?.prodotto.id ?? null,
-      descrizione: match ? `${linea.descrizioneLibera} (${match.prodotto.codice})` : linea.descrizioneLibera,
+      descrizione,
       quantita: String(linea.quantita),
       prezzoUnitario: prezzo ? String(prezzo.prezzoUnitarioNetto) : null,
       scontoPercentuale: prezzo ? String(prezzo.scontoApplicato) : "0",
@@ -72,14 +80,14 @@ export async function processQuoteEmail(
       !match || !prezzo ? `Prodotto non identificato: ${linea.descrizioneLibera}` : undefined;
 
     draftRighe.push({
-      descrizioneLibera: linea.descrizioneLibera,
+      descrizioneLibera: nomeProdotto,
       quantita: linea.quantita,
-      codiceRisolto: match?.prodotto.codice,
+      codiceRisolto,
       prezzo,
       motivoChiarimento,
     });
     pdfRighe.push({
-      descrizione: match ? `${linea.descrizioneLibera} (${match.prodotto.codice})` : linea.descrizioneLibera,
+      descrizione,
       quantita: linea.quantita,
       prezzo,
     });

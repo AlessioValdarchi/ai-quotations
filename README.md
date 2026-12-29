@@ -4,41 +4,36 @@ System che legge più caselle email, classifica le richieste, estrae i dati, cal
 
 ## Setup locale (sviluppo)
 
-1. Copia `.env.example` in `.env` e adatta se necessario:
-   ```bash
-   cp .env.example .env
+1. Dalla cartella `ai-quotations`, quella che contiene `docker-compose.yml`, crea `.env` se manca. In PowerShell:
+
+   ```powershell
+   if (!(Test-Path .env)) { Copy-Item .env.example .env }
    ```
 
-2. Installa dipendenze:
-   ```bash
-   pnpm install
+   Imposta `AUTH_SECRET` e `CREDENTIALS_ENCRYPTION_KEY` in `.env` con due valori distinti generati da 32 byte casuali in Base64. Puoi usare `openssl rand -base64 32` una volta per ogni valore. Per provare la dashboard senza chiavi LLM, mantieni `POLLING_ENABLED=false`. Per abilitare le scansioni, configura il provider LLM principale e la sua chiave.
+
+2. Avvia lo stack Docker. Le immagini installano le dipendenze del progetto durante la build.
+
+   ```powershell
+   docker compose up -d --build --wait
+   docker compose exec web pnpm --filter @ai-quotations/shared db:migrate
    ```
 
-3. (Opzionale) Esegui test:
-   ```bash
-   pnpm -r test
+3. Per usare i dati e l'account demo su un database locale nuovo, esegui il seed.
+
+   ```powershell
+   docker compose exec web pnpm --filter @ai-quotations/shared db:seed
    ```
 
-4. Avvia via Docker Compose:
-   ```bash
-   docker compose up --build
+4. Dopo aver caricato il listino, indicizza i prodotti per consentire la ricerca per marca, modello e descrizione. Ripeti il comando quando aggiungi prodotti.
+
+   ```powershell
+   docker compose exec worker pnpm --filter @ai-quotations/shared db:embed-catalog
    ```
 
-   Attendi che tutti i servizi risultino `healthy`:
-   - `postgres`: database ready
-   - `web`: Next.js app listening on 3000
-   - `worker`: polling service listening on 3001
+5. Apri la [dashboard](http://localhost:3000) e accedi con `admin@rivenditore-test.it` e password `admin-demo`. Lo stato del web è disponibile su [`/api/health`](http://localhost:3000/api/health). Per verificare anche il worker dalla rete Docker, usa `docker compose ps`.
 
-5. Verifica health:
-   ```bash
-   # In un altro terminale
-   curl http://localhost:3000/api/health
-   curl http://localhost:3001/health
-   ```
-
-6. Accedi alla dashboard:
-   - URL: http://localhost:3000
-   - (Autenticazione: implementata in Fase 5)
+Per eseguire i test in locale, installa le dipendenze con `pnpm install` ed esegui `pnpm -r test`.
 
 ## Stack
 

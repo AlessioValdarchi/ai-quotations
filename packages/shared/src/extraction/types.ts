@@ -35,7 +35,7 @@ export type ExtractedUsato = z.infer<typeof ExtractedUsatoSchema>;
 export const ExtractedEmailDataSchema = z.object({
   prodotti: z.array(ExtractedProductLineSchema),
   clienteNome: nullableOptionalString(),
-  urgente: z.boolean(),
+  urgente: z.boolean().default(false),
   riferimentoOrdinePassato: nullableOptionalString(),
   usato: ExtractedUsatoSchema.nullish().transform((v) => v ?? undefined),
 });

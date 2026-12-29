@@ -84,9 +84,13 @@ describe("extractEmailData", () => {
     await expect(extractEmailData(llmConfig, { subject: "x", body: "y" })).rejects.toThrow();
   });
 
-  it("throws when urgente is missing/wrong type (schema violation)", async () => {
+  it("defaults an omitted urgente and rejects a value of the wrong type", async () => {
     mockComplete.mockResolvedValueOnce(llmResult('{"prodotti": []}'));
+    await expect(extractEmailData(llmConfig, { subject: "x", body: "y" })).resolves.toMatchObject({
+      urgente: false,
+    });
 
+    mockComplete.mockResolvedValueOnce(llmResult('{"prodotti": [], "urgente": "true"}'));
     await expect(extractEmailData(llmConfig, { subject: "x", body: "y" })).rejects.toThrow();
   });
 });
